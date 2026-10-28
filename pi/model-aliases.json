@@ -2,19 +2,19 @@
 	"version": 1,
 	"aliases": [
 		{
-			"targetProvider": "anthropic",
+			"targetProvider": "claude-bridge",
 			"targetModel": "claude-haiku-5-5",
 			"alias": "haiku",
 			"provider": ""
 		},
 		{
-			"targetProvider": "anthropic",
+			"targetProvider": "claude-bridge",
 			"targetModel": "claude-sonnet-5-5",
 			"alias": "sonnet",
 			"provider": ""
 		},
 		{
-			"targetProvider": "anthropic",
+			"targetProvider": "claude-bridge",
 			"targetModel": "claude-opus-5-5",
 			"alias": "opus",
 			"provider": ""

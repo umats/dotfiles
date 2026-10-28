@@ -16,7 +16,7 @@
     "npm:pi-fff",
     "npm:@utpalsinghdev/pi-context-window",
     "git:github.com/obra/superpowers",
-    "npm:@gotgenes/pi-anthropic-auth"
+    "npm:pi-claude-bridge"
   ],
   "extensions": [
     "~/iac/dotfiles/pi/extensions/context-vcc.ts"
@@ -26,46 +26,41 @@
   ],
   "lastChangelogVersion": "1.4.0",
   "theme": "dark",
-  "defaultProvider": "anthropic",
+  "defaultProvider": "claude-bridge",
   "defaultModel": "claude-sonnet-5-5",
   "defaultThinkingLevel": "medium",
   "enabledModels": [
-    "anthropic/claude-opus-5-5",
-    "anthropic/claude-sonnet-5-5",
-    "anthropic/claude-haiku-5-5"
+    "claude-bridge/claude-opus-5-5",
+    "claude-bridge/claude-sonnet-5-5",
+    "claude-bridge/claude-haiku-5-5"
   ],
   "subagents": {
-    "defaultSubagentOnlyExtensions": [
-      "~/.pi/agent/npm/node_modules/pi-anthropic/src/index.ts"
-    ],
+    "defaultSubagentOnlyExtensions": ["~/.pi/agent/npm/node_modules/pi-claude-bridge/src/index.ts"],
     "agentOverrides": {
       "delegate": {
-        "model": "anthropic/claude-haiku-5-5",
+        "model": "claude-bridge/claude-haiku-5-5",
         "thinking": "low"
       },
       "scout": {
-        "model": "anthropic/claude-haiku-5-5",
+        "model": "claude-bridge/claude-haiku-5-5",
         "thinking": "medium"
       },
       "researcher": {
-        "model": "anthropic/claude-sonnet-5-5",
+        "model": "claude-bridge/claude-sonnet-5-5",
         "thinking": "medium"
       },
       "reviewer": {
-        "model": "anthropic/claude-opus-5-5",
+        "model": "claude-bridge/claude-opus-5-5",
         "thinking": "medium"
       },
       "worker": {
-        "model": "anthropic/claude-sonnet-5-5",
+        "model": "claude-bridge/claude-sonnet-5-5",
         "thinking": "medium"
       },
       "oracle": {
-        "model": "anthropic/claude-opus-5-5",
+        "model": "claude-bridge/claude-opus-5-5",
         "thinking": "high"
       }
     }
-  },
-  "warnings": {
-    "anthropicExtraUsage": false
   }
 }
