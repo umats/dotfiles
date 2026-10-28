@@ -1,5 +1,5 @@
 ---
 name: scout
-model: claude-bridge/claude-haiku-5-5
+model: anthropic/claude-haiku-5-5
 thinking: medium
 ---

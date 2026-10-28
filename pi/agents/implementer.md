@@ -1,5 +1,5 @@
 ---
 name: implementer
 thinking: medium
-model: claude-bridge/claude-sonnet-5-5
+model: anthropic/claude-sonnet-5-5
 ---
