@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "thresholdTokens": 200000,
+  "thresholdPercent": null,
+  "resumeMessage": "Context was compacted. Resume the task exactly where you left off; do not restart or repeat completed work.",
+  "maxConsecutive": 3
+}
