@@ -15,10 +15,3 @@
 - Before merging or pushing changes into the main branch, ALWAYS run a dual blind review of the diff the same way (two independent reviewer subagents, no shared findings). Fix every valid issue, then re-run the review on the fixes. Repeat until both reviewers report no blocking issues. Only then merge or push, and only if the user has requested it.
 - If a reviewer's finding is rejected, record the reason briefly in the report. If subagents are unavailable, say so and ask the user how to proceed rather than skipping the review.
 
-## Context-threshold handoff and continuation
-
-- Call `context_window` during long tasks and before deciding to continue or hand off; trust its structured threshold status, not rounded percentages.
-- When the threshold is reached, stop task work and finish the handoff already requested by `context_window`. The local `context-vcc` extension does not request or generate another handoff.
-- Once that response finishes, let the extension dispatch `/pi-vcc` and send exactly `continue` in the same session. Do not run slash commands through a shell, create a new session, or repeat completed work.
-- After rollover, call `context_window` before resuming task work. Continue only when a fresh report confirms usage below the threshold. If checking or compaction fails, is cancelled, or remains over threshold, stop and explain; do not loop.
-- Continuation grants no new permissions. If the task is finished or awaits approval, report that and stop. Use `vcc_recall` for missing earlier details.

@@ -14,9 +14,9 @@
     "npm:pi-memory",
     "npm:pi-subagents",
     "npm:pi-fff",
-    "npm:@utpalsinghdev/pi-context-window",
     "git:github.com/obra/superpowers",
-    "npm:pi-claude-bridge"
+    "npm:pi-claude-bridge",
+    "npm:pi-context-roll"
   ],
   "extensions": [
     "~/iac/dotfiles/pi/extensions/context-vcc.ts"
@@ -24,7 +24,7 @@
   "defaultTools": [
     "+codemode"
   ],
-  "lastChangelogVersion": "1.4.0",
+  "lastChangelogVersion": "1.5.0",
   "theme": "dark",
   "defaultProvider": "claude-bridge",
   "defaultModel": "claude-sonnet-5-5",
@@ -35,7 +35,9 @@
     "claude-bridge/claude-haiku-5-5"
   ],
   "subagents": {
-    "defaultSubagentOnlyExtensions": ["~/.pi/agent/npm/node_modules/pi-claude-bridge/src/index.ts"],
+    "defaultSubagentOnlyExtensions": [
+      "~/.pi/agent/npm/node_modules/pi-claude-bridge/src/index.ts"
+    ],
     "agentOverrides": {
       "delegate": {
         "model": "claude-bridge/claude-haiku-5-5",
@@ -62,5 +64,14 @@
         "thinking": "high"
       }
     }
+  },
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.47.0",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.4.10",
+    "{\"source\":\"npm:pi-prompt-template-model\",\"scope\":\"user\"}": "0.12.3",
+    "{\"source\":\"npm:@sting8k/pi-vcc\",\"scope\":\"user\"}": "0.11.2",
+    "{\"source\":\"npm:pi-memory\",\"scope\":\"user\"}": "0.4.2",
+    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.87.0",
+    "{\"source\":\"npm:@utpalsinghdev/pi-context-window\",\"scope\":\"user\"}": "0.2.1"
   }
 }
