@@ -27,7 +27,7 @@
   "lastChangelogVersion": "1.5.2",
   "theme": "dark",
   "defaultProvider": "claude-bridge",
-  "defaultModel": "claude-sonnet-5-5",
+  "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "medium",
   "enabledModels": [
     "claude-bridge/claude-opus-5-5",
