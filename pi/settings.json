@@ -18,9 +18,6 @@
     "npm:pi-claude-bridge",
     "npm:pi-context-roll"
   ],
-  "extensions": [
-    "~/iac/dotfiles/pi/extensions/context-vcc.ts"
-  ],
   "defaultTools": [
     "+codemode"
   ],
