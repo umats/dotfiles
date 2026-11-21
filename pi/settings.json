@@ -21,7 +21,7 @@
   "defaultTools": [
     "+codemode"
   ],
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.6.0",
   "theme": "dark",
   "defaultProvider": "claude-bridge",
   "defaultModel": "claude-opus-5-5",
@@ -29,7 +29,8 @@
   "enabledModels": [
     "claude-bridge/claude-opus-5-5",
     "claude-bridge/claude-sonnet-5-5",
-    "claude-bridge/claude-haiku-5-5"
+    "claude-bridge/claude-haiku-5-5",
+    "claude-bridge/claude-fable-5-2"
   ],
   "subagents": {
     "defaultSubagentOnlyExtensions": [
@@ -72,7 +73,7 @@
     "{\"source\":\"npm:pi-prompt-template-model\",\"scope\":\"user\"}": "0.12.3",
     "{\"source\":\"npm:@sting8k/pi-vcc\",\"scope\":\"user\"}": "0.11.2",
     "{\"source\":\"npm:pi-memory\",\"scope\":\"user\"}": "0.4.2",
-    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.89.0",
+    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.89.2",
     "{\"source\":\"npm:@utpalsinghdev/pi-context-window\",\"scope\":\"user\"}": "0.2.1",
     "{\"source\":\"npm:@narumitw/pi-chrome-devtools\",\"scope\":\"user\"}": "0.54.1"
   }
