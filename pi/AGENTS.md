@@ -2,6 +2,7 @@
 
 - ALWAYS use any available skill that clearly applies to the current task; read its `SKILL.md` before acting.
 - MUST clarify genuinely ambiguous requirements before making irreversible or broad changes.
+- NEVER mention Claude in commit messages, tags, or MR/PR titles and descriptions: no `Co-Authored-By: Claude` trailer, no "Generated with Claude Code" footer.
 - NEVER expose secrets or credentials. NEVER run destructive commands, publish, deploy, commit, or push unless explicitly requested by the user.
 - ALWAYS run the narrowest relevant validation available after code changes. ALWAYS report what was validated and anything not verified.
 - NEVER overwrite, revert, or discard existing user changes unless explicitly requested by the user.
