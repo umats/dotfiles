@@ -42,6 +42,8 @@ case "$1 ${2:-}" in
   "plugin list") cat "$S/plugins.json" ;;
   "plugin install")
     file=$S/plugins.json edit --arg id "$5" '. + [{id:$id,version:"1.0.0",scope:"user",enabled:true}]' "$S/plugins.json" ;;
+  "plugin enable")
+    file=$S/plugins.json edit --arg id "$5" 'map(if .id == $id then .enabled = true else . end)' "$S/plugins.json" ;;
 esac
 exit 0
 EOF
@@ -339,6 +341,23 @@ test_new_machine_no_claude_json() {
   run_setup all
   assert_rc 0
   [[ "$(grep -c '^bili plugin install claude' "$HOME/calls.log")" == 1 ]] || fail "bili installer not called exactly once"
+}
+
+test_disabled_plugin_enabled() {
+  new_env
+  run_setup all
+  assert_rc 0
+  local S=$HOME/.stub tmp
+  tmp=$(mktemp)
+  jq 'map(if .id == "superpowers@claude-plugins-official" then .enabled = false else . end)' "$S/plugins.json" >"$tmp" && mv "$tmp" "$S/plugins.json"
+  run_setup all --check
+  assert_rc 2
+  assert_out 'disabled'
+  : >"$HOME/calls.log"
+  run_setup all
+  assert_rc 0
+  grep -Fxq 'claude plugin enable --scope user superpowers@claude-plugins-official' "$HOME/calls.log" || fail "not enabled: $(cat "$HOME/calls.log")"
+  ! grep -q 'plugin install' "$HOME/calls.log" || fail "reinstalled"
 }
 
 test_check_restore() {

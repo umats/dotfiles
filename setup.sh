@@ -344,10 +344,20 @@ claude_extras() {
     fi
   done
 
-  plugin_list="$(claude plugin list --json </dev/null | jq -r '.[].id')"
+  plugin_json="$(claude plugin list --json </dev/null)"
+  plugin_list="$(jq -r '.[].id' <<<"$plugin_json")"
+  plugin_enabled="$(jq -r '.[] | select(.enabled) | .id' <<<"$plugin_json")"
   for id in "${PLUGINS[@]}"; do
-    if grep -Fxq -- "$id" <<<"$plugin_list"; then
+    if grep -Fxq -- "$id" <<<"$plugin_enabled"; then
       extra_ok "plugin $id"
+    elif grep -Fxq -- "$id" <<<"$plugin_list"; then
+      # an interrupted run can leave enabledPlugins in a settings.json that a rerun backs up
+      if ((check)); then
+        extra_problem "plugin $id" "installed but disabled"
+      else
+        claude plugin enable --scope user "$id" </dev/null
+        extra_done "plugin $id" "enabled"
+      fi
     elif ((check)); then
       extra_problem "plugin $id" "not installed"
     else
