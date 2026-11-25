@@ -26,6 +26,11 @@ mkdir -p "$S"
 [[ -f $S/plugins.json ]] || cp "$STUB_FIXTURES/plugin-list.json" "$S/plugins.json"
 [[ -f $S/marketplaces.json ]] || cp "$STUB_FIXTURES/marketplace-list.json" "$S/marketplaces.json"
 edit() { local tmp; tmp=$(mktemp); jq "$@" >"$tmp" && cat "$tmp" >"$file"; rm -f "$tmp"; }
+set_enabled() {
+  local f="$HOME/.claude/settings.json"
+  mkdir -p "$HOME/.claude"; [[ -e $f ]] || echo '{}' >"$f"
+  file=$f edit --arg id "$1" '.enabledPlugins[$id] = true' "$f"
+}
 case "$1 ${2:-}" in
   "mcp get") jq -e --arg n "$3" '.mcpServers[$n]' "$CJ" ;;
   "mcp add-json")
@@ -50,7 +55,8 @@ case "$1 ${2:-}" in
     esac ;;
   "plugin list") cat "$S/plugins.json" ;;
   "plugin install")
-    file=$S/plugins.json edit --arg id "$5" '. + [{id:$id,version:"1.0.0",scope:"user",enabled:true}]' "$S/plugins.json" ;;
+    file=$S/plugins.json edit --arg id "$5" '. + [{id:$id,version:"1.0.0",scope:"user",enabled:true}]' "$S/plugins.json"
+    set_enabled "$5" ;;
   "plugin uninstall")
     [[ ${STUB_IGNORE_REMOVE:-} == 1 || ${STUB_IGNORE_UNINSTALL:-} == 1 ]] && exit 0
     file=$S/plugins.json edit --arg id "$4" 'map(select(.id != $id or .scope != "user"))' "$S/plugins.json"
@@ -58,7 +64,8 @@ case "$1 ${2:-}" in
     [[ -f $IP ]] && file=$IP edit --arg id "$4" \
       'if .plugins[$id] then .plugins[$id] |= map(select(.scope != "user")) else . end | if (.plugins[$id] // [] | length) == 0 then del(.plugins[$id]) else . end' "$IP" ;;
   "plugin enable")
-    file=$S/plugins.json edit --arg id "$5" 'map(if .id == $id then .enabled = true else . end)' "$S/plugins.json" ;;
+    file=$S/plugins.json edit --arg id "$5" 'map(if .id == $id then .enabled = true else . end)' "$S/plugins.json"
+    set_enabled "$5" ;;
 esac
 exit 0
 EOF
@@ -92,15 +99,24 @@ EOF
 echo "bili $*" >>"$HOME/calls.log"
 [[ "$1 ${2:-} ${3:-}" == "plugin install claude" ]] || exit 0
 f="$HOME/.claude/settings.json"; CJ="$HOME/.claude.json"
+port=$(jq -r '.claude.nativePort // 18790' "${XDG_CONFIG_HOME:-$HOME/.config}/billion-context/billion-context.json")
 mkdir -p "$HOME/.claude"
 [[ -e $f ]] || echo '{}' >"$f"
 tmp=$(mktemp)
-jq '.env.ANTHROPIC_BASE_URL="http://127.0.0.1:18790"' "$f" >"$tmp"
-if [[ ${STUB_BILI_RENAME:-} == 1 ]]; then mv "$tmp" "$f"; else cat "$tmp" >"$f"; rm -f "$tmp"; fi
+# like bili: replaces its managed env keys and hook group
+jq --arg u "http://127.0.0.1:$port/bili/https://api.anthropic.com" '.env.ANTHROPIC_BASE_URL=$u | .env.DISABLE_AUTO_COMPACT="1"
+  | .hooks.SessionStart = ([.hooks.SessionStart[]? | select(any(.hooks[]?; .command | contains("billion-context/")) | not)]
+    + [{hooks:[{type:"command",command:"node /x/billion-context/dist/boot.js"}]}])' "$f" >"$tmp"
+cat "$tmp" >"$f"; rm -f "$tmp"
 [[ -f $CJ ]] || echo '{}' >"$CJ"
 tmp=$(mktemp)
-jq '.mcpServers.bili={command:"bili"}' "$CJ" >"$tmp" && cat "$tmp" >"$CJ"; rm -f "$tmp"
+jq --arg p "http://127.0.0.1:$port" '.mcpServers.bili={command:"bili",env:{BILI_MCP_PROXY:$p}}' "$CJ" >"$tmp" && cat "$tmp" >"$CJ"; rm -f "$tmp"
 exit 0
+EOF
+
+  cat >"$stub/id" <<'EOF'
+#!/usr/bin/env bash
+echo "${STUB_USER:-tester}"
 EOF
 
   # uv is a stub in $STUB only (never in TOOL_NAMES: that would link the real uv).
@@ -137,7 +153,7 @@ new_env() {
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home"
   mkdir -p "$HOME"
-  unset STUB_NPM_FAIL STUB_UV_FAIL STUB_BILI_RENAME STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
+  unset STUB_NPM_FAIL STUB_UV_FAIL STUB_USER STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
   export STUB_FIXTURES="$HERE/fixtures" STUB_TEMPLATES="$T/templates"
   STUB="$T/stub"
   write_stubs "$STUB" "$STUB_TEMPLATES"
@@ -152,8 +168,8 @@ new_env() {
     echo "pi $f" >"$REPOX/pi/$f"
   done
   echo '{"packages":[]}' >"$REPOX/pi/settings.json"
-  echo '{}' >"$REPOX/claude/settings.json"
-  echo '{}' >"$REPOX/claude/bili.json"
+  echo '{"env":{"DISABLE_TELEMETRY":"1"}}' >"$REPOX/claude/settings.json"
+  echo '{"claude":{"nativePort":18790}}' >"$REPOX/claude/bili.json"
   echo '{"rea":{"command":"~/bin/rea"},"basic-memory":{"command":"basic-memory","args":["mcp"]}}' >"$REPOX/claude/mcp.json"
   echo "agent" >"$REPOX/claude/agents/a.md"
   git -C "$REPOX" -c init.defaultBranch=main init -q
@@ -180,10 +196,8 @@ ALL_LINKS() {
     echo "$HOME/.pi/agent/$f $REPOX/pi/$f"
   done
   echo "$HOME/.pi/web-search.json $REPOX/pi/web-search.json"
-  echo "$HOME/.claude/settings.json $REPOX/claude/settings.json"
   echo "$HOME/.claude/agents $REPOX/claude/agents"
   echo "$HOME/.claude/CLAUDE.md $REPOX/pi/AGENTS.md"
-  echo "$HOME/.config/billion-context/billion-context.json $REPOX/claude/bili.json"
 }
 
 # --- tests ------------------------------------------------------------------
@@ -195,6 +209,11 @@ test_fresh_home_links_all() {
   local dest src
   while read -r dest src; do assert_link_to "$dest" "$src"; done < <(ALL_LINKS)
   [[ "$(jq -r '.mcpServers.rea.command' "$HOME/.claude.json")" == "$HOME/bin/rea" ]] || fail "rea command not expanded"
+  local s="$HOME/.claude/settings.json" b="$HOME/.config/billion-context/billion-context.json"
+  [[ -f $s && ! -L $s && -f $b && ! -L $b ]] || fail "settings/bili config not plain files"
+  jq -e '.env.DISABLE_TELEMETRY == "1" and (.env.ANTHROPIC_BASE_URL | startswith("http://127.0.0.1:18790/")) and .enabledPlugins["ponytail@ponytail"]' "$s" >/dev/null || fail "settings wrong: $(cat "$s")"
+  [[ "$(jq '.claude.nativePort' "$b")" == 18790 ]] || fail "bili port wrong"
+  [[ -z "$(git -C "$REPOX" status --porcelain)" ]] || fail "repo changed: $(git -C "$REPOX" status --porcelain)"
 }
 
 test_real_file_backed_up() {
@@ -207,9 +226,9 @@ test_real_file_backed_up() {
   b=("$HOME"/.claude/settings.json.bak-*)
   [[ -f ${b[0]} ]] || fail "no backup"
   [[ "$(cat "${b[0]}")" == '{"x":1}' ]] || fail "backup content differs"
-  [[ -L $HOME/.claude/settings.json ]] || fail "dest not a link"
+  jq -e '(has("x") | not) and .env.DISABLE_TELEMETRY == "1"' "$HOME/.claude/settings.json" >/dev/null || fail "not rewritten from repo"
   assert_out '--- '
-  assert_out '+{"x":1}'
+  assert_out '+  "x": 1'
 }
 
 test_backup_name_collision() {
@@ -223,7 +242,7 @@ test_backup_name_collision() {
   assert_rc 0
   [[ "$(cat "$HOME/.claude/settings.json.bak-20250101-000000")" == old ]] || fail "old backup clobbered"
   [[ "$(cat "$HOME/.claude/settings.json.bak-20250101-000000-1")" == new ]] || fail "new backup missing"
-  [[ -L $HOME/.claude/settings.json ]] || fail "dest not a link"
+  jq -e '.env.DISABLE_TELEMETRY' "$HOME/.claude/settings.json" >/dev/null || fail "not rewritten from repo"
 }
 
 test_link_to_dir_replaced() {
@@ -247,6 +266,7 @@ test_second_run_is_noop() {
   ! grep -Eq '^(bili|npm|uv) ' "$HOME/calls.log" || fail "second run called bili/npm/uv"
   compgen -G "$HOME/.claude/*.bak-*" >/dev/null && fail "backup created"
   assert_out '0 changed'
+  [[ -z "$(git -C "$REPOX" status --porcelain)" ]] || fail "repo changed"
 }
 
 test_npm_failure_links_nothing() {
@@ -255,18 +275,80 @@ test_npm_failure_links_nothing() {
   run_setup all
   assert_rc 1
   [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
 }
 
-test_bili_replacing_link_is_adopted() {
-  new_env
-  export STUB_BILI_RENAME=1
+test_settings_link_migrated_keeping_bili_parts() {
+  settle
+  local s="$HOME/.claude/settings.json" before
+  before="$(jq -S . "$s")"
+  cp "$s" "$REPOX/claude/settings.json"
+  cp "$s" "$T/repo-copy"
+  ln -sfn "$REPOX/claude/settings.json" "$s"
+  run_setup all --check
+  assert_rc 2
+  assert_out 'is a link (setup.sh converts it to a copy)'
+  [[ -L $s ]] || fail "check changed the link"
   run_setup all
   assert_rc 0
-  [[ -L $HOME/.claude/settings.json ]] || fail "settings.json is not a link"
-  grep -Fq ANTHROPIC_BASE_URL "$REPOX/claude/settings.json" || fail "repo lacks bili env"
-  assert_out 'adopted external changes into repo'
-  local baks=("$REPOX"/claude/settings.json.bak-*)
-  [[ -f ${baks[0]} && "$(cat "${baks[0]}")" == '{}' ]] || fail "repo settings.json not backed up before adopt"
+  assert_out 'link replaced by a copy'
+  [[ -f $s && ! -L $s ]] || fail "still a link"
+  [[ "$(jq -S . "$s")" == "$before" ]] || fail "bili/plugin parts lost: $(cat "$s")"
+  cmp -s "$T/repo-copy" "$REPOX/claude/settings.json" || fail "repo file written"
+  ! grep -q '^bili ' "$HOME/calls.log" || fail "bili reinstalled"
+  git -C "$REPOX" checkout -q claude/settings.json
+  run_setup all
+  assert_rc 0
+  assert_out '0 changed'
+}
+
+test_settings_local_edit_restored_or_adopted() {
+  settle
+  local s="$HOME/.claude/settings.json" tmp="$T/tmp.json"
+  jq '.theme = "light"' "$s" >"$tmp" && cp "$tmp" "$s"
+  ANSWER=s run_setup all --check
+  assert_rc 2
+  assert_out '+  "theme": "light"'
+  run_setup all
+  assert_rc 0
+  local b=("$s".bak-*)
+  jq -e '.theme == "light"' "${b[0]}" >/dev/null || fail "edit not backed up"
+  jq -e '(has("theme") | not) and (.env.ANTHROPIC_BASE_URL | startswith("http://127.0.0.1:18790/")) and .enabledPlugins["ponytail@ponytail"] and (.hooks.SessionStart | length == 1)' "$s" >/dev/null || fail "restore lost bili/plugin parts: $(cat "$s")"
+  ! grep -q '^bili ' "$HOME/calls.log" || fail "bili reinstalled"
+  jq '.theme = "light"' "$s" >"$tmp" && cp "$tmp" "$s"
+  ANSWER=a run_setup all --check
+  assert_rc 0
+  jq -e '.theme == "light" and .env == {"DISABLE_TELEMETRY":"1"} and (has("enabledPlugins") | not) and (has("hooks") | not)' "$REPOX/claude/settings.json" >/dev/null || fail "adopted wrong: $(cat "$REPOX/claude/settings.json")"
+}
+
+test_settings_invalid_json_rewritten() {
+  settle
+  echo nope >"$HOME/.claude/settings.json"
+  run_setup all
+  assert_rc 0
+  local b=("$HOME"/.claude/settings.json.bak-*)
+  [[ "$(cat "${b[0]}")" == nope ]] || fail "not backed up"
+  jq -e '.env.ANTHROPIC_BASE_URL' "$HOME/.claude/settings.json" >/dev/null || fail "bili not reinstalled"
+  run_setup all
+  assert_out '0 changed'
+}
+
+test_bili_port_per_user() {
+  settle
+  export STUB_USER=umats
+  run_setup all --check
+  assert_rc 2
+  assert_out 'bili: not set up'
+  assert_out 'billion-context.json: setup.sh rewrites it'
+  run_setup all
+  assert_rc 0
+  [[ "$(jq '.claude.nativePort' "$HOME/.config/billion-context/billion-context.json")" == 18791 ]] || fail "port not 18791"
+  jq -e '.env.ANTHROPIC_BASE_URL | startswith("http://127.0.0.1:18791/")' "$HOME/.claude/settings.json" >/dev/null || fail "BASE_URL port"
+  [[ "$(jq -r '.mcpServers.bili.env.BILI_MCP_PROXY' "$HOME/.claude.json")" == http://127.0.0.1:18791 ]] || fail "mcp port"
+  [[ "$(jq '.hooks.SessionStart | length' "$HOME/.claude/settings.json")" == 1 ]] || fail "bili hooks duplicated"
+  run_setup all
+  assert_out '0 changed'
+  [[ "$(jq '.claude.nativePort' "$REPOX/claude/bili.json")" == 18790 ]] || fail "repo bili.json changed"
 }
 
 test_mcp_changed_config_reapplied() {
@@ -369,7 +451,8 @@ test_real_dir_backed_up() {
 
 test_new_machine_no_claude_json() {
   new_env
-  echo '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:18790"}}' >"$REPOX/claude/settings.json"
+  mkdir -p "$HOME/.claude"
+  echo '{"env":{"DISABLE_TELEMETRY":"1","ANTHROPIC_BASE_URL":"http://127.0.0.1:18790/bili/x"}}' >"$HOME/.claude/settings.json"
   [[ ! -e $HOME/.claude.json ]] || fail "precondition"
   run_setup all
   assert_rc 0
@@ -414,6 +497,7 @@ test_missing_tool_fails_early() {
   assert_rc 1
   assert_out jq
   [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
 }
 
 test_runs_from_other_cwd() {
@@ -463,6 +547,7 @@ test_apply_without_uv_fails_early() {
   assert_rc 1
   assert_out uv
   [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
   [[ ! -e $HOME/.claude.json ]] || fail "claude config changed"
 }
 
@@ -473,6 +558,7 @@ test_basic_memory_install_failure_changes_nothing_later() {
   assert_rc 1
   assert_out 'uv tool install of basic-memory failed'
   [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
   [[ ! -e $HOME/.claude.json ]] || fail "claude config changed"
 }
 
@@ -487,6 +573,7 @@ EOF
   assert_rc 1
   assert_out 'basic-memory not on PATH after install'
   [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
 }
 
 test_check_reports_missing_basic_memory() {
@@ -966,6 +1053,7 @@ test_pi_apply_without_npm_fails_early() {
   assert_rc 1
   assert_out npm
   [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
 }
 
 test_pi_prune_npm_failure_warns_then_recovers() {

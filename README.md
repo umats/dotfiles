@@ -1,14 +1,22 @@
 # dotfiles
 
-pi and Claude Code config. `setup.sh` links it into `$HOME`, installs Claude
+pi and Claude Code config. `setup.sh` links or copies it into `$HOME`, installs Claude
 plugins, marketplaces and MCP servers, and prunes what this repo doesn't declare.
 
 | Repo | Linked to |
 |------|-----------|
 | `pi/*.json`, `pi/AGENTS.md` | `~/.pi/agent/` (`web-search.json` → `~/.pi/`) |
-| `claude/settings.json`, `claude/agents` | `~/.claude/` |
+| `claude/agents` | `~/.claude/` |
 | `pi/AGENTS.md` | `~/.claude/CLAUDE.md` |
-| `claude/bili.json` | `~/.config/billion-context/billion-context.json` |
+
+| Repo | Copied to (per user) |
+|------|----------------------|
+| `claude/settings.json` | `~/.claude/settings.json`, plus what bili and `claude plugin` add (its `ANTHROPIC_BASE_URL`/`DISABLE_AUTO_COMPACT` env, its hooks, `enabledPlugins`, `extraKnownMarketplaces`); those stay out of the repo |
+| `claude/bili.json` | `~/.config/billion-context/billion-context.json`, with this user's port |
+
+bili's proxy port is `claude.nativePort` in `claude/bili.json` (18790). Users
+sharing a host need different ports: `BILI_PORTS` at the top of `setup.sh`
+sets them (`umats` → 18791).
 
 `claude/mcp.json` lists the MCP servers, `setup.sh` (top) the marketplaces and
 plugins. bili (billion-context) is installed at its latest version and updates
@@ -27,7 +35,7 @@ unavailable); pi via `enableInstallTelemetry`/`enableAnalytics: false` in
 
 ## Set up a system
 
-Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
+Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`).
 
 1. **Prerequisites.** `claude` and `pi` installed, plus `git`, `jq`, `npm`
    and `uv` on `PATH` (`setup.sh` stops if one is missing). On NixOS hosts
@@ -35,8 +43,8 @@ Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
    `roles/ai-cli` role provides the LSP servers the Claude LSP plugins use.
    `~/.local/bin` must be on your login `PATH` (bili and basic-memory are
    installed there); `setup.sh` warns if it isn't.
-2. **Clone to `~/iac/dotfiles`.** `claude/settings.json` uses absolute
-   `/home/tsubus/...` paths, so keep this location.
+2. **Clone to `~/iac/dotfiles`.** (`claude/mcp.json` has an absolute
+   `/home/tsubus/...` path for the rea server.)
    ```bash
    git clone git@gitlab.com:tsubus-root/misc/dotfiles.git ~/iac/dotfiles
    cd ~/iac/dotfiles
@@ -48,11 +56,14 @@ Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
    ```bash
    ./setup.sh --check    # exit 0 clean, 2 problems found
    ```
-   It changes nothing, except when a linked file was replaced by a plain file:
-   then it shows the diff and asks `[a]dopt into repo / [r]estore link / [s]kip`.
-   `s` defers. Adopt copies the local file over the repo file (its old version
-   stays in git; review before committing). Restore moves the local file to
-   `*.bak-<timestamp>` and relinks.
+   It changes nothing, except when a linked file was replaced by a plain file,
+   or `~/.claude/settings.json` differs from the repo (bili and plugin entries
+   aside): then it shows the diff and asks `[a]dopt into repo / [r]estore / [s]kip`.
+   `s` defers. Adopt copies the local file over the repo file (for settings
+   without bili/plugin entries; the old version stays in git; review before
+   committing). Restore moves the local file to `*.bak-<timestamp>` and puts
+   the repo version back. After a `git pull` the difference is usually the
+   pulled change: skip and apply.
    Read the list. Everything reported as `not in repo (setup.sh removes it)`
    will be removed on the next step: plugins, marketplaces, MCP servers, pi
    packages, `~/.mcp.json`, and files under `~/.claude/{skills,commands,hooks,rules,output-styles}`
@@ -62,9 +73,10 @@ Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
    ```bash
    ./setup.sh            # or: ./setup.sh pi | ./setup.sh claude
    ```
-   Apply never asks: a linked file replaced by a plain file is shown as a
-   diff, moved to `*.bak-<timestamp>` and relinked (adopting is only offered
-   by `--check`).
+   Apply never asks: a linked file replaced by a plain file, or a local edit
+   to `~/.claude/settings.json`, is shown as a diff, moved to
+   `*.bak-<timestamp>` and replaced by the repo version (adopting is only
+   offered by `--check`). Edit settings in the repo, not in `~/.claude`.
    The old `myagentmemory` npm global is not pruned by `setup.sh`; remove it by
    hand: `npm rm -g --prefix ~/.local myagentmemory`.
    Removed items are saved, never deleted, in the `pruned:` dir it prints
@@ -74,9 +86,10 @@ Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
    ```bash
    claude -p --output-format json 'Reply ok' | jq -c '{r:.result, m:(.modelUsage|keys)}'
    ```
-7. **Verify:** `./setup.sh --check` exits 0. If `git status` shows changes to
-   `claude/settings.json` (bili or the plugin installs write to it), review,
-   commit and push them so the other machines get the same file.
+7. **Verify:** `./setup.sh --check` exits 0 and `git status` is clean.
+   (A checkout set up before settings were copies has bili's edits in
+   `claude/settings.json`: run `git checkout claude/settings.json claude/bili.json`
+   after the apply.)
 
 ## Update
 

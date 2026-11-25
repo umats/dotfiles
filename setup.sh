@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Link pi and Claude Code config from this repo into $HOME and register
+# Link pi and Claude Code config from this repo into $HOME (Claude's settings.json
+# and the bili config are per-user copies, see settings_file) and register
 # Claude Code MCP servers, marketplaces and plugins. Also prunes what the repo
 # doesn't declare: undeclared Claude plugins, marketplaces, MCP servers,
 # ~/.mcp.json and user-written skills/commands/hooks/rules/output-styles are
@@ -15,6 +16,8 @@ set -euo pipefail
 REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
 BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in claude/bili.json)
+# bili's native proxy port per user (two users on one host can't share one); others use claude/bili.json's.
+declare -A BILI_PORTS=([umats]=18791)
 MARKETPLACES=(
   "claude-plugins-official|anthropics/claude-plugins-official"
   "ponytail|DietrichGebert/ponytail"
@@ -270,21 +273,189 @@ link_pi() {
 }
 
 link_claude() {
-  link "$REPO/claude/settings.json" "$HOME/.claude/settings.json"
+  settings_file
   link "$REPO/claude/agents" "$HOME/.claude/agents"
   link "$REPO/pi/AGENTS.md" "$HOME/.claude/CLAUDE.md"
-  link "$REPO/claude/bili.json" "${XDG_CONFIG_HOME:-$HOME/.config}/billion-context/billion-context.json"
+  bili_file
+}
+
+# --- per-user copies -------------------------------------------------------------
+
+claude_settings="$HOME/.claude/settings.json"
+claude_json="$HOME/.claude.json"
+bili_config="${XDG_CONFIG_HOME:-$HOME/.config}/billion-context/billion-context.json"
+
+# settings.json parts that bili and the claude CLI write and own: never compared, never put in the repo.
+# shortcut: a hook group counts as bili's if any of its commands is, fine while bili writes its own groups.
+# shellcheck disable=SC2016 # jq program, $m is a jq variable
+SETTINGS_JQ='
+def bili_entry: type == "object" and any(.hooks[]?; (.command? // "") | tostring | contains("billion-context/"));
+def owned_env: .key == "ANTHROPIC_BASE_URL" or .key == "DISABLE_AUTO_COMPACT";
+def strip:
+  (if (.env | type) == "object" then .env |= with_entries(select(owned_env | not)) else . end)
+  | del(.enabledPlugins, .extraKnownMarketplaces)
+  | (if (.hooks | type) == "object" then
+      .hooks |= (map_values(if type == "array" then map(select(bili_entry | not)) else . end) | with_entries(select(.value != [])))
+    else . end)
+  | (if .hooks == {} then del(.hooks) else . end)
+  | (if .env == {} then del(.env) else . end);
+def machine:
+  {env: (if (.env | type) == "object" then .env | with_entries(select(owned_env)) else {} end),
+   hooks: (if (.hooks | type) == "object" then
+      .hooks | map_values(if type == "array" then map(select(bili_entry)) else [] end) | with_entries(select(.value != []))
+    else {} end)}
+  + (if has("enabledPlugins") then {enabledPlugins} else {} end)
+  + (if has("extraKnownMarketplaces") then {extraKnownMarketplaces} else {} end);
+def with_machine($m):
+  (if ($m.env | length) > 0 then .env = ((.env // {}) + $m.env) else . end)
+  | reduce ($m.hooks | to_entries[]) as $e (.; .hooks[$e.key] = ((.hooks[$e.key] // []) + $e.value))
+  | . + ($m | del(.env, .hooks));
+'
+
+json_object() { jq -e 'type == "object"' "$1" >/dev/null 2>&1; }
+
+stripped() { jq -S "$SETTINGS_JQ strip" "$1"; }
+
+# Repo settings.json with the bili/CLI parts of FILE (if given) added back.
+settings_desired() {
+  local m='{"env":{},"hooks":{}}'
+  [[ -n $1 ]] && m="$(jq -c "$SETTINGS_JQ machine" "$1")"
+  jq --argjson m "$m" "$SETTINGS_JQ strip | with_machine(\$m)" "$REPO/claude/settings.json"
+}
+
+# Replaces DEST (a file or a link, never written through) with CONTENT.
+write_file() {
+  local dest="$1" tmp
+  mkdir -p "$(dirname "$dest")"
+  tmp="$(mktemp "$dest.tmp-XXXXXX")"
+  if ! { printf '%s\n' "$2" >"$tmp" && chmod 644 "$tmp" && mv -fT "$tmp" "$dest"; }; then
+    rm -f "$tmp"
+    die "$dest: could not write"
+  fi
+}
+
+# Backs up the live settings.json and writes the repo version, keeping its bili/CLI parts.
+settings_restore() {
+  local desired from="" bak
+  json_object "$claude_settings" && from="$claude_settings"
+  desired="$(settings_desired "$from")" || die "$REPO/claude/settings.json: cannot build settings"
+  bak="$(backup "$claude_settings")"
+  write_file "$claude_settings" "$desired"
+  echo "$claude_settings: moved to $bak, rewritten from $REPO/claude/settings.json"
+}
+
+settings_adopt() {
+  local src="$REPO/claude/settings.json" status content
+  status="$(git -C "$REPO" status --porcelain -- "$src" 2>/dev/null)" || {
+    echo "$claude_settings: not adopted: cannot check $src with git"
+    return 1
+  }
+  if [[ -n $status ]]; then
+    echo "$claude_settings: not adopted: $src has uncommitted changes in the repo"
+    return 1
+  fi
+  content="$(jq "$SETTINGS_JQ strip" "$claude_settings")" || {
+    echo "$claude_settings: not adopted: cannot read it"
+    return 1
+  }
+  write_file "$src" "$content"
+  echo "$claude_settings: adopted into $src (bili/plugin entries left out)"
+}
+
+# ~/.claude/settings.json is a per-user copy of the repo file plus what bili and the claude CLI add.
+settings_file() {
+  local dest="$claude_settings" src="$REPO/claude/settings.json" answer=s desired from=""
+  json_object "$src" || die "$src: not a JSON object"
+  if [[ -L $dest ]]; then
+    if ((check)); then
+      extra_problem "$dest" "is a link (setup.sh converts it to a copy)"
+      return
+    fi
+    json_object "$dest" && from="$dest"
+    desired="$(settings_desired "$from")" || die "$src: cannot build settings"
+    write_file "$dest" "$desired"
+    extra_done "$dest" "link replaced by a copy of $src"
+  elif [[ ! -e $dest ]]; then
+    if ((check)); then
+      extra_problem "$dest" "missing (setup.sh writes it)"
+      return
+    fi
+    desired="$(settings_desired "")" || die "$src: cannot build settings"
+    write_file "$dest" "$desired"
+    extra_done "$dest" "written from $src"
+  elif json_object "$dest" && [[ "$(stripped "$dest")" == "$(stripped "$src")" ]]; then
+    extra_ok "$dest"
+  else
+    echo "$dest: differs from $src (bili/plugin entries ignored):"
+    if json_object "$dest"; then
+      diff -u <(stripped "$src") <(stripped "$dest") || true
+    else
+      diff -u "$src" "$dest" || true
+    fi
+    if ((!check)); then
+      settings_restore
+      changed=$((changed + 1))
+      return
+    fi
+    if json_object "$dest"; then
+      echo "(after a git pull the difference is usually the pulled change: skip, then apply)"
+      read -r -p "[a]dopt into repo / [r]estore repo version / [s]kip: " answer || answer=s
+    fi
+    case "$answer" in
+      a) if settings_adopt; then ok=$((ok + 1)); else problems=$((problems + 1)); fi ;;
+      r)
+        settings_restore
+        ok=$((ok + 1))
+        ;;
+      *)
+        echo "$dest: skipped"
+        problems=$((problems + 1))
+        ;;
+    esac
+  fi
+}
+
+bili_port="$(jq -r '.claude.nativePort // 18790' "$REPO/claude/bili.json")" || die "claude/bili.json: invalid JSON"
+user="$(id -un)"
+[[ -n ${BILI_PORTS[$user]:-} ]] && bili_port="${BILI_PORTS[$user]}"
+
+# The bili config is the repo's with this user's port.
+bili_file() {
+  local dest="$bili_config" src="$REPO/claude/bili.json" desired bak="" note=""
+  desired="$(jq --argjson p "$bili_port" '.claude.nativePort = $p' "$src")" || die "$src: invalid JSON"
+  if [[ -f $dest && ! -L $dest ]] && jq -e --argjson d "$desired" '. == $d' "$dest" >/dev/null 2>&1; then
+    extra_ok "$dest"
+    return
+  fi
+  if [[ -e $dest && ! -L $dest ]]; then
+    echo "$dest: differs from $src with port $bili_port:"
+    diff -u <(printf '%s\n' "$desired") "$dest" || true
+  fi
+  if ((check)); then
+    if [[ -L $dest ]]; then
+      extra_problem "$dest" "is a link (setup.sh converts it to a copy)"
+    elif [[ -e $dest ]]; then
+      extra_problem "$dest" "setup.sh rewrites it"
+    else
+      extra_problem "$dest" "missing (setup.sh writes it)"
+    fi
+    return
+  fi
+  if [[ -e $dest && ! -L $dest ]]; then
+    bak="$(backup "$dest")"
+    note="moved to $bak, "
+  fi
+  write_file "$dest" "$desired"
+  extra_done "$dest" "${note}written from $src (port $bili_port)"
 }
 
 # --- claude extras -------------------------------------------------------------
 
-claude_settings="$HOME/.claude/settings.json"
-claude_json="$HOME/.claude.json"
-
+# Depends on what `bili plugin install claude` writes; if bili changes that, every run reinstalls it.
 bili_ready() {
   [[ -f $claude_settings && -f $claude_json ]] || return 1
-  jq -e '.env.ANTHROPIC_BASE_URL' "$claude_settings" >/dev/null 2>&1 \
-    && jq -e '.mcpServers.bili' "$claude_json" >/dev/null 2>&1
+  jq -e --arg p "http://127.0.0.1:$bili_port/" '.env.ANTHROPIC_BASE_URL // "" | startswith($p)' "$claude_settings" >/dev/null 2>&1 \
+    && jq -e --arg p "http://127.0.0.1:$bili_port" '.mcpServers.bili.env.BILI_MCP_PROXY == $p' "$claude_json" >/dev/null 2>&1
 }
 
 # mcp.json with leading "~/" in string values expanded to $HOME/.
@@ -607,11 +778,9 @@ keep_glob_matches() {
 
 # Succeeds if <dir>/<name> must stay: a KEEP_FILES glob or a hook the repo settings.json references.
 claude_file_kept() {
-  local dir="$1" name="$2" files=("$REPO/claude/settings.json")
+  local dir="$1" name="$2"
   keep_glob_matches "$dir/$name" "${KEEP_FILES[@]}" && return 0
-  # apply: a writer may have replaced the link this run (adopted later); --check reports what apply removes
-  ((check)) || files+=("$claude_settings")
-  [[ $dir == hooks ]] && grep -Fqs -- ".claude/hooks/$name" "${files[@]}"
+  [[ $dir == hooks ]] && grep -Fqs -- ".claude/hooks/$name" "$REPO/claude/settings.json"
 }
 
 prune_claude_files() {
@@ -791,20 +960,6 @@ pi_prune() {
   prune_pi_files
 }
 
-# A writer (bili, Orca, herdr) may have replaced the settings.json link with a file.
-adopt_replaced_settings() {
-  local src="$REPO/claude/settings.json" bak
-  if [[ -f $claude_settings && ! -L $claude_settings ]]; then
-    diff -u "$src" "$claude_settings" || true
-    bak="$(backup_path "$src")"
-    cp -- "$src" "$bak" || die "$src: could not back up to $bak"
-    copy_into_repo "$src" "$claude_settings" || die "$claude_settings: adoption failed, left in place"
-    make_link "$src" "$claude_settings"
-    changed=$((changed + 1))
-    echo "$claude_settings: adopted external changes into repo (previous repo copy: $bak)"
-  fi
-}
-
 install_tools() {
   if ! command -v bili >/dev/null 2>&1; then
     npm install -g --prefix "$HOME/.local" "$BILI_PACKAGE" || die "npm install of $BILI_PACKAGE failed"
@@ -828,7 +983,6 @@ install_tools() {
 ((do_claude)) && link_claude
 ((do_claude)) && claude_extras
 ((do_claude)) && claude_prune
-((do_claude && !check)) && adopt_replaced_settings
 
 if ((check)); then
   echo "$problems problems, $ok ok"
