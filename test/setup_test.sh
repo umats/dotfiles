@@ -579,6 +579,17 @@ test_prune_marketplace_kept_when_uninstall_fails() {
   ! grep -Fxq 'claude plugin marketplace remove x' "$HOME/calls.log" || fail "marketplace removed despite installed plugin"
 }
 
+test_prune_marketplace_kept_when_installed_state_unreadable() {
+  settle
+  add_marketplace x
+  mkdir -p "$HOME/.claude/plugins"
+  echo '{"version":1,"plugins":{"bar@x":["old-layout"]}}' >"$HOME/.claude/plugins/installed_plugins.json"
+  run_setup all
+  assert_rc 0
+  assert_out 'warning: marketplace x: installed plugins unreadable, left alone'
+  ! grep -Fxq 'claude plugin marketplace remove x' "$HOME/calls.log" || fail "marketplace removed with unreadable state"
+}
+
 test_prune_copies_marketplace_clone_and_plugin_cache() {
   settle
   add_marketplace x

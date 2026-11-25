@@ -468,20 +468,22 @@ other_scope_installs() {
 
 # Prints the ids of installed plugins from marketplace NAME. User-scope installs of
 # the ids listed in GONE (one per line) are treated as already uninstalled.
+# Returns 1 if the installed state can't be read (caller keeps the marketplace).
 marketplace_users() {
-  local name="$1" gone="$2" file="$HOME/.claude/plugins/installed_plugins.json" id scope
+  local name="$1" gone="$2" file="$HOME/.claude/plugins/installed_plugins.json" id scope rows=""
+  if [[ -f $file ]]; then
+    rows="$(jq -r '(.plugins // {}) | to_entries[] | .key as $id | .value[] | "\($id)\t\(.scope)"' "$file")" || return 1
+  fi
+  rows+=$'\n'"$(list_plugins | jq -r '.[] | "\(.id)\t\(.scope)"')" || return 1
   while IFS=$'\t' read -r id scope; do
     [[ $id == *"@$name" ]] || continue
     if [[ $scope == user && -n $gone ]] && grep -Fxq -- "$id" <<<"$gone"; then continue; fi
     echo "$id"
-  done < <(
-    [[ -f $file ]] && jq -r '(.plugins // {}) | to_entries[] | .key as $id | .value[] | "\($id)\t\(.scope)"' "$file"
-    list_plugins | jq -r '.[] | "\(.id)\t\(.scope)"'
-  ) | sort -u
+  done <<<"$rows" | sort -u
 }
 
 prune_plugins() {
-  local id plugin mkt before after
+  local id plugin mkt before after now
   plugin_gone="$(undeclared_plugins)"
   [[ -n $plugin_gone ]] || return 0
   while IFS= read -r id; do
@@ -497,7 +499,8 @@ prune_plugins() {
     if ! (cd / && claude plugin uninstall --keep-data "$id" </dev/null); then
       echo "warning: plugin $id: uninstall command failed"
     fi
-    if list_plugins | jq -e --arg id "$id" 'any(.[]; .scope == "user" and .id == $id)' >/dev/null; then
+    # an unreadable plugin list counts as "still there", never as removed
+    if ! now="$(list_plugins)" || jq -e --arg id "$id" 'any(.[]; .scope == "user" and .id == $id)' <<<"$now" >/dev/null; then
       finish_removal "plugin $id" 1
     else
       finish_removal "plugin $id" 0
@@ -510,13 +513,14 @@ prune_plugins() {
 }
 
 prune_marketplaces() {
-  local entry name users declared=""
+  local entry name users now declared=""
   for entry in "${MARKETPLACES[@]}"; do declared+="${entry%%|*}"$'\n'; done
   while IFS= read -r name; do
     [[ -n $name ]] || continue
     grep -Fxq -- "$name" <<<"$declared" && continue
-    users="$(marketplace_users "$name" "$plugin_gone")"
-    if [[ -n $users ]]; then
+    if ! users="$(marketplace_users "$name" "$plugin_gone")"; then
+      echo "warning: marketplace $name: installed plugins unreadable, left alone"
+    elif [[ -n $users ]]; then
       users="${users//$'\n'/, }"
       echo "warning: marketplace $name still used by $users, left alone"
     elif ((check)); then
@@ -527,7 +531,7 @@ prune_marketplaces() {
       if ! (cd / && claude plugin marketplace remove "$name" </dev/null); then
         echo "warning: marketplace $name: remove command failed"
       fi
-      if (cd / && claude plugin marketplace list --json </dev/null) | jq -e --arg n "$name" 'any(.[]; .name == $n)' >/dev/null; then
+      if ! now="$(cd / && claude plugin marketplace list --json </dev/null)" || jq -e --arg n "$name" 'any(.[]; .name == $n)' <<<"$now" >/dev/null; then
         finish_removal "marketplace $name" 1
       else
         finish_removal "marketplace $name" 0
@@ -667,6 +671,8 @@ else
   echo "$changed changed, $ok ok, $left left alone"
   if [[ -n $pruned_dir ]]; then
     echo "pruned: removed items are saved in $pruned_dir"
-    echo "  it holds a copy of ~/.claude.json with tokens; delete it once no longer needed"
+    if ((snapshot_done)); then
+      echo "  it holds a copy of ~/.claude.json with tokens; delete it once no longer needed"
+    fi
   fi
 fi
