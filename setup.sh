@@ -5,6 +5,8 @@
 # ~/.mcp.json and user-written skills/commands/hooks/rules/output-styles are
 # removed through the claude CLI or moved (never deleted) to
 # ~/.local/state/dotfiles-setup/pruned-<timestamp>; --check only reports them.
+# The same goes for pi: npm packages and git clones that pi/settings.json doesn't
+# list, and extensions/skills/prompts in ~/.pi/agent.
 #
 # Usage: setup.sh [pi|claude|all] [--check]
 # Exit: 0 success / clean check, 1 error, 2 --check found problems.
@@ -63,6 +65,12 @@ KEEP_FILES=(
   'hooks/herdr-agent-state.sh'
 )
 
+# pi files that are not in the repo but must never be pruned (globs on <dir>/<name> under ~/.pi/agent).
+PI_KEEP_FILES=(
+  'extensions/herdr-agent-state.ts'
+  'extensions/orca-*.ts'
+)
+
 changed=0
 ok=0
 problems=0
@@ -77,7 +85,8 @@ die() {
 
 # --- prerequisites (before any change) ---------------------------------------
 
-required=(jq readlink)
+required=(jq readlink find)
+((do_pi && !check)) && required+=(npm)
 ((do_claude)) && required+=(claude npm git)
 for tool in "${required[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
@@ -577,13 +586,21 @@ prune_mcp() {
   done < <(jq -r '(.projects // {}) | to_entries[] | .key as $p | (.value.mcpServers // {}) | keys[] | "\($p)\t\(.)"' "$claude_json")
 }
 
+# Succeeds if PATH matches one of the globs that follow.
+keep_glob_matches() {
+  local path="$1" glob
+  shift
+  for glob in "$@"; do
+    # shellcheck disable=SC2053 # the glob is meant to match
+    [[ $path == $glob ]] && return 0
+  done
+  return 1
+}
+
 # Succeeds if <dir>/<name> must stay: a KEEP_FILES glob or a hook the repo settings.json references.
 claude_file_kept() {
-  local dir="$1" name="$2" glob
-  for glob in "${KEEP_FILES[@]}"; do
-    # shellcheck disable=SC2053 # the glob is meant to match
-    [[ "$dir/$name" == $glob ]] && return 0
-  done
+  local dir="$1" name="$2"
+  keep_glob_matches "$dir/$name" "${KEEP_FILES[@]}" && return 0
   [[ $dir == hooks ]] && grep -Fq -- ".claude/hooks/$name" "$REPO/claude/settings.json"
 }
 
@@ -628,6 +645,138 @@ claude_prune() {
   prune_claude_files
 }
 
+# --- pi prune ------------------------------------------------------------------
+
+# Reads .packages of pi/settings.json into pi_npm_declared / pi_git_declared (one name or
+# host/path per line); pi_npm_ok / pi_git_ok become 0 if an entry can't be classified.
+parse_pi_packages() {
+  local source
+  pi_npm_declared=""
+  pi_git_declared=""
+  pi_npm_ok=1
+  pi_git_ok=1
+  jq -e '(.packages // []) | type == "array"' "$REPO/pi/settings.json" >/dev/null 2>&1 \
+    || die "$REPO/pi/settings.json: cannot read .packages"
+  while IFS= read -r source; do
+    if [[ $source =~ ^npm:((@[^/@:]+/)?[^/@:]+)(@[^/:]+)?$ ]]; then
+      pi_npm_declared+="${BASH_REMATCH[1]}"$'\n'
+    elif [[ $source == npm:* ]]; then
+      pi_npm_ok=0
+    elif [[ $source =~ ^git:([A-Za-z0-9.-]+/[^@:]+)(@.+)?$ ]]; then
+      source="${BASH_REMATCH[1]}"
+      pi_git_declared+="${source%.git}"$'\n'
+    else
+      pi_git_ok=0
+    fi
+  done < <(jq -r '(.packages // [])[] | if type == "object" then (.source // "") else . end' "$REPO/pi/settings.json")
+}
+
+prune_pi_npm() {
+  local dir="$HOME/.pi/agent/npm" name names f extras=() left_in_json
+  if [[ -L $dir ]]; then
+    echo "warning: $dir is a link, left alone"
+    return 0
+  fi
+  [[ -f $dir/package.json ]] || return 0
+  if ((!pi_npm_ok)); then
+    echo "warning: pi npm pruning skipped: an npm: entry in pi/settings.json is not [@scope/]name[@version]"
+    return 0
+  fi
+  names="$(jq -r '.dependencies // {} | keys[]' "$dir/package.json")" || {
+    echo "warning: $dir/package.json unreadable, pi npm pruning skipped"
+    return 0
+  }
+  while IFS= read -r name; do
+    [[ -n $name ]] || continue
+    grep -Fxq -- "$name" <<<"$pi_npm_declared" || extras+=("$name")
+  done <<<"$names"
+  ((${#extras[@]})) || return 0
+  if ((check)); then
+    for name in "${extras[@]}"; do extra_problem "pi npm package $name" "not in repo (setup.sh removes it)"; done
+    return 0
+  fi
+  ensure_pruned_dir
+  for f in package.json package-lock.json; do
+    [[ -f $dir/$f ]] || continue
+    { mkdir -p "$pruned_dir/.pi/agent/npm" && cp -- "$dir/$f" "$pruned_dir/.pi/agent/npm/$f" && cmp -s -- "$dir/$f" "$pruned_dir/.pi/agent/npm/$f"; } \
+      || die "$dir/$f: could not copy to $pruned_dir, nothing removed"
+  done
+  for name in "${extras[@]}"; do copy_dir_to_pruned "$dir/node_modules/$name"; done
+  if ! (cd / && npm uninstall --prefix "$dir" "${extras[@]}" </dev/null); then
+    echo "warning: pi npm uninstall failed"
+  fi
+  for name in "${extras[@]}"; do
+    left_in_json=1
+    if jq -e --arg n "$name" '(.dependencies // {}) | has($n) | not' "$dir/package.json" >/dev/null 2>&1; then left_in_json=0; fi
+    finish_removal "pi npm package $name" "$left_in_json"
+  done
+}
+
+prune_pi_git() {
+  local base="$HOME/.pi/agent/git" root rel keep declared
+  if [[ -L $base ]]; then
+    echo "warning: $base is a link, left alone"
+    return 0
+  fi
+  [[ -d $base ]] || return 0
+  if ((!pi_git_ok)); then
+    echo "warning: pi git pruning skipped: a pi/settings.json package is neither npm: nor git:<host>/<path>"
+    return 0
+  fi
+  while IFS= read -r root; do
+    [[ -n $root ]] || continue
+    rel="${root#"$base"/}"
+    keep=0
+    while IFS= read -r declared; do
+      [[ -n $declared ]] || continue
+      [[ $declared == "$rel" || $declared == "$rel"/* ]] && keep=1
+    done <<<"$pi_git_declared"
+    ((keep)) && continue
+    if ((check)); then
+      extra_problem "pi git clone $rel" "not in repo (setup.sh removes it)"
+    else
+      move_to_pruned "$root"
+      extra_done "pi git clone $rel" "moved to $moved_to"
+    fi
+  done < <(find "$base" -mindepth 1 -type d -exec test -e '{}/.git' \; -print -prune | sort)
+}
+
+prune_pi_files() {
+  local dir entry name
+  shopt -s nullglob
+  for dir in extensions skills prompts; do
+    if [[ -L $HOME/.pi/agent/$dir ]]; then
+      echo "warning: $HOME/.pi/agent/$dir is a link, left alone"
+      continue
+    fi
+    [[ -d $HOME/.pi/agent/$dir ]] || continue
+    for entry in "$HOME/.pi/agent/$dir"/*; do
+      name="${entry##*/}"
+      keep_glob_matches "$dir/$name" "${PI_KEEP_FILES[@]}" && continue
+      if ((check)); then
+        extra_problem "pi ${dir%s} $name" "not in repo (setup.sh removes it)"
+      else
+        move_to_pruned "$entry"
+        extra_done "pi ${dir%s} $name" "moved to $moved_to"
+      fi
+    done
+  done
+  shopt -u nullglob
+}
+
+# Removes (or with --check reports) pi things the repo doesn't declare.
+# SETTINGS_STATE is the link_state of ~/.pi/agent/settings.json before link_pi.
+pi_prune() {
+  if ((!check)) && [[ $1 != ok ]]; then
+    echo "warning: pi prune skipped: $HOME/.pi/agent/settings.json was not a link to the repo, so it may list packages not in pi/settings.json"
+    return 0
+  fi
+  parse_pi_packages
+  prune_pi_npm
+  prune_pi_git
+  prune_pi_files
+}
+
 # A writer (bili, Orca, herdr) may have replaced the settings.json link with a file.
 adopt_replaced_settings() {
   local src="$REPO/claude/settings.json" bak
@@ -658,7 +807,9 @@ install_tools() {
 # --- run -----------------------------------------------------------------------
 
 ((do_claude && !check)) && install_tools
+((do_pi)) && pi_settings_state="$(link_state "$REPO/pi/settings.json" "$HOME/.pi/agent/settings.json")"
 ((do_pi)) && link_pi
+((do_pi)) && pi_prune "$pi_settings_state"
 ((do_claude)) && link_claude
 ((do_claude)) && claude_extras
 ((do_claude)) && claude_prune

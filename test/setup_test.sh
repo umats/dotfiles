@@ -5,7 +5,7 @@ set -u
 
 HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 SOURCE_REPO="$(dirname "$HERE")"
-TOOL_NAMES=(bash jq readlink dirname basename mktemp date ln mv cp rm mkdir cat diff grep sed printf env cmp sort chmod git touch tr head wc tail)
+TOOL_NAMES=(bash jq readlink dirname basename mktemp date ln mv cp rm mkdir cat diff grep sed printf env cmp sort chmod git touch tr head wc tail find test)
 
 fail() {
   echo "    $*" >&2
@@ -67,6 +67,17 @@ EOF
 #!/usr/bin/env bash
 echo "npm $*" >>"$HOME/calls.log"
 [[ ${STUB_NPM_FAIL:-} == 1 ]] && { echo "npm: simulated failure" >&2; exit 1; }
+if [[ $1 == uninstall ]]; then
+  # npm uninstall --prefix DIR PKG...
+  dir="$3"; shift 3
+  for pkg in "$@"; do
+    tmp=$(mktemp)
+    jq --arg p "$pkg" 'del(.dependencies[$p])' "$dir/package.json" >"$tmp" && cat "$tmp" >"$dir/package.json"
+    rm -f "$tmp"
+    rm -rf "${dir:?}/node_modules/$pkg"
+  done
+  exit 0
+fi
 # npm install -g --prefix PREFIX PKG@VERSION
 prefix="$4"; pkg="${5%@*}"
 mkdir -p "$prefix/bin"
@@ -108,7 +119,7 @@ make_tools_dir() {
   mkdir -p "$dir"
   for name in "${TOOL_NAMES[@]}"; do
     [[ $name == "$skip" ]] && continue
-    path="$(command -v "$name")" || fail "outer PATH lacks $name"
+    path="$(type -P "$name")" || fail "outer PATH lacks $name"
     ln -s "$path" "$dir/$name"
   done
 }
@@ -134,6 +145,7 @@ new_env() {
   for f in AGENTS.md claude-bridge.json context-roll.json mcp.json model-aliases.json pi-vcc-config.json settings.json web-search.json; do
     echo "pi $f" >"$REPOX/pi/$f"
   done
+  echo '{"packages":[]}' >"$REPOX/pi/settings.json"
   echo '{}' >"$REPOX/claude/settings.json"
   echo '{}' >"$REPOX/claude/bili.json"
   echo '{"rea":{"command":"~/bin/rea"}}' >"$REPOX/claude/mcp.json"
@@ -616,6 +628,21 @@ test_prune_one_pruned_dir_per_run() {
   find_pruned
 }
 
+test_prune_one_pruned_dir_for_all_kinds() {
+  settle
+  set_pi_packages '[]'
+  add_plugin foo@claude-plugins-official user
+  edit_claude_json '.mcpServers["code-review-graph"]={command:"x"}'
+  mkdir -p "$HOME/.claude/skills/foo"
+  add_pi_npm_dep extra
+  add_pi_clone github.com/a/b
+  run_setup all
+  assert_rc 0
+  find_pruned
+  [[ -d $PRUNED/.claude/skills/foo && -d $PRUNED/.pi/agent/npm/node_modules/extra && -d $PRUNED/.pi/agent/git/github.com/a/b ]] || fail "not all kinds in the one pruned dir"
+  [[ -f $PRUNED/.claude.json ]] || fail "no .claude.json copy"
+}
+
 test_prune_unwritable_pruned_dir_dies() {
   settle
   [[ $(id -u) != 0 ]] || fail "cannot test write permission as root"
@@ -750,6 +777,225 @@ test_prune_claude_dirs_moved_and_kept() {
   assert_out '0 changed'
   compgen -G "$HOME/.claude/*/*.bak-*" >/dev/null && fail "backup created"
   find_pruned
+}
+
+# --- pi prune tests ---------------------------------------------------------
+
+# set_pi_packages JSON_ARRAY: sets .packages in the repo's pi/settings.json.
+set_pi_packages() {
+  echo "{\"packages\":$1}" >"$REPOX/pi/settings.json"
+}
+
+# add_pi_npm_dep NAME: records a dependency and its node_modules dir.
+add_pi_npm_dep() {
+  local dir="$HOME/.pi/agent/npm" tmp
+  mkdir -p "$dir/node_modules/$1"
+  echo "code $1" >"$dir/node_modules/$1/index.js"
+  [[ -f $dir/package.json ]] || echo '{"dependencies":{}}' >"$dir/package.json"
+  tmp=$(mktemp)
+  jq --arg n "$1" '.dependencies[$n]="1.0.0"' "$dir/package.json" >"$tmp" && mv "$tmp" "$dir/package.json"
+  rm -f "$tmp"
+}
+
+# add_pi_clone REL: creates a git clone dir (HOME/.pi/agent/git/REL with a .git dir).
+add_pi_clone() {
+  mkdir -p "$HOME/.pi/agent/git/$1/.git"
+  echo "clone $1" >"$HOME/.pi/agent/git/$1/f"
+}
+
+assert_no_npm_removals() { ! grep -Eq '^npm uninstall' "$HOME/calls.log" || fail "npm uninstall called: $(cat "$HOME/calls.log")"; }
+
+test_pi_prune_npm_packages() {
+  settle
+  set_pi_packages '["npm:keep","npm:@x/y","npm:pkg@1.2.3","npm:@x/z@1.2.3",{"source":"npm:objpkg@2.0.0"}]'
+  local n
+  for n in keep @x/y pkg @x/z objpkg extra @s/p nodir; do add_pi_npm_dep "$n"; done
+  rm -rf "$HOME/.pi/agent/npm/node_modules/nodir"
+  echo lock >"$HOME/.pi/agent/npm/package-lock.json"
+  cp "$HOME/.pi/agent/npm/package.json" "$T/orig-package.json"
+  run_setup pi --check
+  assert_rc 2
+  assert_out 'pi npm package extra: not in repo'
+  assert_out 'pi npm package @s/p: not in repo'
+  assert_out 'pi npm package nodir: not in repo'
+  ! grep -Fq 'pi npm package keep' "$T/out" || fail "declared package reported"
+  assert_no_npm_removals
+  assert_no_pruned
+  run_setup pi
+  assert_rc 0
+  grep -Fxq "npm uninstall --prefix $HOME/.pi/agent/npm @s/p extra nodir" "$HOME/calls.log" || fail "wrong uninstall call: $(cat "$HOME/calls.log")"
+  find_pruned
+  [[ "$(cat "$PRUNED/.pi/agent/npm/node_modules/extra/index.js")" == "code extra" ]] || fail "extra not copied"
+  [[ "$(cat "$PRUNED/.pi/agent/npm/node_modules/@s/p/index.js")" == "code @s/p" ]] || fail "scoped package not copied"
+  [[ ! -e $PRUNED/.pi/agent/npm/node_modules/nodir ]] || fail "nonexistent dir invented"
+  cmp -s "$T/orig-package.json" "$PRUNED/.pi/agent/npm/package.json" || fail "package.json not copied"
+  [[ "$(cat "$PRUNED/.pi/agent/npm/package-lock.json")" == lock ]] || fail "package-lock.json not copied"
+  [[ "$(jq -r '.dependencies | keys | join(",")' "$HOME/.pi/agent/npm/package.json")" == "@x/y,@x/z,keep,objpkg,pkg" ]] || fail "wrong deps left"
+  [[ -d $HOME/.pi/agent/npm/node_modules/@x/z ]] || fail "declared package removed"
+  run_setup pi --check
+  assert_rc 0
+  : >"$HOME/calls.log"
+  run_setup pi
+  assert_rc 0
+  assert_out '0 changed'
+  assert_no_npm_removals
+}
+
+test_pi_prune_npm_skipped_for_unparsable_entry() {
+  settle
+  set_pi_packages '["npm:github:u/r"]'
+  add_pi_npm_dep extra
+  run_setup pi --check
+  assert_rc 0
+  assert_out 'warning: pi npm pruning skipped'
+  run_setup pi
+  assert_rc 0
+  assert_out 'warning: pi npm pruning skipped'
+  assert_no_npm_removals
+  assert_no_pruned
+}
+
+test_pi_check_works_without_npm() {
+  settle
+  add_pi_npm_dep extra
+  rm "$STUB/npm"
+  run_setup pi --check
+  assert_rc 2
+  assert_out 'pi npm package extra'
+}
+
+test_pi_apply_without_npm_fails_early() {
+  new_env
+  rm "$STUB/npm"
+  run_setup pi
+  assert_rc 1
+  assert_out npm
+  [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+}
+
+test_pi_prune_npm_failure_warns_then_recovers() {
+  settle
+  add_pi_npm_dep extra
+  export STUB_NPM_FAIL=1
+  run_setup pi
+  assert_rc 0
+  assert_out 'warning'
+  assert_out 'extra: removal had no effect'
+  assert_out '0 changed'
+  assert_out 'left alone'
+  [[ -d $HOME/.pi/agent/npm/node_modules/extra ]] || fail "package removed despite failure"
+  unset STUB_NPM_FAIL
+  run_setup pi
+  assert_rc 0
+  assert_out '1 changed'
+  run_setup pi --check
+  assert_rc 0
+}
+
+test_pi_prune_git_clones() {
+  settle
+  set_pi_packages '["git:github.com/obra/superpowers@v1","git:gitlab.com/g/sub/r.git"]'
+  add_pi_clone github.com/a/b
+  add_pi_clone github.com/obra/superpowers
+  mkdir -p "$HOME/.pi/agent/git/github.com/obra/superpowers/sub/.git"
+  add_pi_clone gitlab.com/g/sub
+  mkdir -p "$HOME/.pi/agent/git/gitlab.com/g/sub/r/.git"
+  run_setup pi --check
+  assert_rc 2
+  assert_out 'pi git clone github.com/a/b: not in repo'
+  ! grep -Fq 'superpowers' "$T/out" || fail "declared clone reported"
+  ! grep -Fq 'gitlab.com' "$T/out" || fail "parent of declared clone reported"
+  assert_no_pruned
+  run_setup pi
+  assert_rc 0
+  find_pruned
+  [[ "$(cat "$PRUNED/.pi/agent/git/github.com/a/b/f")" == "clone github.com/a/b" ]] || fail "clone not in pruned dir"
+  [[ ! -e $HOME/.pi/agent/git/github.com/a/b ]] || fail "clone still in place"
+  [[ -d $HOME/.pi/agent/git/github.com/obra/superpowers/sub/.git && -d $HOME/.pi/agent/git/gitlab.com/g/sub/r/.git && -d $HOME/.pi/agent/git/gitlab.com/g/sub/.git ]] || fail "declared or nested clone moved"
+  run_setup pi --check
+  assert_rc 0
+}
+
+test_pi_prune_git_skipped_for_unparsable_entry() {
+  settle
+  set_pi_packages '["https://example.com/u/r"]'
+  add_pi_clone github.com/a/b
+  run_setup pi --check
+  assert_rc 0
+  assert_out 'warning: pi git pruning skipped'
+  run_setup pi
+  assert_rc 0
+  assert_out 'warning: pi git pruning skipped'
+  [[ -d $HOME/.pi/agent/git/github.com/a/b ]] || fail "clone moved"
+  assert_no_pruned
+}
+
+test_pi_prune_files_moved_and_kept() {
+  settle
+  local a="$HOME/.pi/agent"
+  mkdir -p "$a/extensions" "$a/skills/foo" "$a/prompts"
+  echo e >"$a/extensions/foo.ts"
+  echo e >"$a/extensions/orca-x.ts"
+  echo e >"$a/extensions/herdr-agent-state.ts"
+  echo e >"$a/extensions/.hidden.ts"
+  echo p >"$a/prompts/p.md"
+  echo s >"$a/skills/foo/SKILL.md"
+  run_setup pi --check
+  assert_rc 2
+  assert_out 'pi extension foo.ts: not in repo'
+  assert_out 'pi prompt p.md'
+  assert_out 'pi skill foo'
+  [[ -f $a/extensions/foo.ts ]] || fail "moved in check mode"
+  run_setup pi
+  assert_rc 0
+  find_pruned
+  [[ -f $PRUNED/.pi/agent/extensions/foo.ts && -f $PRUNED/.pi/agent/prompts/p.md && -f $PRUNED/.pi/agent/skills/foo/SKILL.md ]] || fail "not in pruned dir"
+  [[ ! -e $a/extensions/foo.ts ]] || fail "extra still in place"
+  [[ -f $a/extensions/orca-x.ts && -f $a/extensions/herdr-agent-state.ts && -f $a/extensions/.hidden.ts ]] || fail "kept file moved"
+  run_setup pi --check
+  assert_rc 0
+}
+
+test_pi_prune_skips_linked_container_dir() {
+  settle
+  mkdir -p "$T/shared"
+  echo e >"$T/shared/foo.ts"
+  ln -s "$T/shared" "$HOME/.pi/agent/extensions"
+  run_setup pi
+  assert_rc 0
+  assert_out "$HOME/.pi/agent/extensions is a link, left alone"
+  [[ -f $T/shared/foo.ts ]] || fail "linked dir entries were touched"
+  assert_no_pruned
+}
+
+test_claude_part_does_not_prune_pi() {
+  settle
+  add_pi_npm_dep extra
+  add_pi_clone github.com/a/b
+  mkdir -p "$HOME/.pi/agent/extensions"
+  echo e >"$HOME/.pi/agent/extensions/foo.ts"
+  run_setup claude
+  assert_rc 0
+  assert_no_npm_removals
+  [[ -d $HOME/.pi/agent/npm/node_modules/extra && -d $HOME/.pi/agent/git/github.com/a/b && -f $HOME/.pi/agent/extensions/foo.ts ]] || fail "pi things touched"
+  assert_no_pruned
+}
+
+test_pi_prune_skipped_when_settings_was_plain_file() {
+  settle
+  add_pi_npm_dep extra
+  add_pi_clone github.com/a/b
+  rm "$HOME/.pi/agent/settings.json"
+  echo '{"packages":["npm:extra"]}' >"$HOME/.pi/agent/settings.json"
+  run_setup pi
+  assert_rc 0
+  assert_link_to "$HOME/.pi/agent/settings.json" "$REPOX/pi/settings.json"
+  assert_out 'warning: pi prune skipped'
+  assert_no_npm_removals
+  [[ -d $HOME/.pi/agent/git/github.com/a/b ]] || fail "clone moved"
+  run_setup pi
+  assert_rc 0
+  grep -q '^npm uninstall' "$HOME/calls.log" || fail "second run did not prune"
 }
 
 # --- runner -----------------------------------------------------------------
