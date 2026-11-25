@@ -125,7 +125,7 @@ plugin.json: `name: "html-lsp"`, `version: "1.0.0"`, `description`, `author: {"n
 Behaviour:
 - `REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"`. `set -euo pipefail`; quote every path. `PATH="$HOME/.local/bin:$PATH"` for the run.
 - **Prereqs** (all checked before the first change, error names the tool): `jq`, `readlink`; claude part also `claude`, `npm`.
-- **Phase 1 — installs (claude part, no config change):** `npm install -g --prefix "$HOME/.local" billion-context@0.1.216` only if `bili` is not on PATH; `myagentmemory@0.6.1` only if `claude/mcp.json` has `agentmemory` and `agent-memory` is not on PATH. Any failure → exit 1, nothing linked.
+- **Phase 1 — installs (claude part, no config change):** (superseded: setup.sh now installs the latest bili, and Basic Memory via `uv` instead of myagentmemory; see `2026-11-25-basic-memory.md`) `npm install -g --prefix "$HOME/.local" billion-context@0.1.216` only if `bili` is not on PATH; `myagentmemory@0.6.1` only if `claude/mcp.json` has `agentmemory` and `agent-memory` is not on PATH. Any failure → exit 1, nothing linked.
 - **Phase 2 — links** (`link SRC DEST`, using `ln -sfn`):
   - correct link → ok (no-op);
   - wrong or dangling link → replace;

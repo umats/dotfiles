@@ -607,10 +607,11 @@ keep_glob_matches() {
 
 # Succeeds if <dir>/<name> must stay: a KEEP_FILES glob or a hook the repo settings.json references.
 claude_file_kept() {
-  local dir="$1" name="$2"
+  local dir="$1" name="$2" files=("$REPO/claude/settings.json")
   keep_glob_matches "$dir/$name" "${KEEP_FILES[@]}" && return 0
-  # also the live file: a writer may have replaced the link this run, adopted later
-  [[ $dir == hooks ]] && grep -Fqs -- ".claude/hooks/$name" "$REPO/claude/settings.json" "$claude_settings"
+  # apply: a writer may have replaced the link this run (adopted later); --check reports what apply removes
+  ((check)) || files+=("$claude_settings")
+  [[ $dir == hooks ]] && grep -Fqs -- ".claude/hooks/$name" "${files[@]}"
 }
 
 prune_claude_files() {

@@ -780,6 +780,18 @@ test_prune_keeps_hooks_referenced_by_repo_settings() {
   [[ "$(cat "$PRUNED/.claude/hooks/other.sh")" == b ]] || fail "hook not in pruned dir"
 }
 
+test_check_reports_hook_only_in_plain_settings() {
+  settle
+  mkdir -p "$HOME/.claude/hooks"
+  echo a >"$HOME/.claude/hooks/x.sh"
+  rm "$HOME/.claude/settings.json"
+  echo "{\"hooks\":{\"x\":\"bash '$HOME/.claude/hooks/x.sh'\"}}" >"$HOME/.claude/settings.json"
+  ANSWER=s run_setup all --check
+  assert_rc 2
+  assert_out 'x.sh: not in repo'
+  [[ -f $HOME/.claude/hooks/x.sh ]] || fail "check moved hook"
+}
+
 test_prune_user_mcp() {
   settle
   edit_claude_json '.mcpServers["code-review-graph"]={command:"x"}'
