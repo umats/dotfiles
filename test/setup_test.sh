@@ -358,6 +358,8 @@ test_disabled_plugin_enabled() {
   assert_rc 0
   grep -Fxq 'claude plugin enable --scope user superpowers@claude-plugins-official' "$HOME/calls.log" || fail "not enabled: $(cat "$HOME/calls.log")"
   ! grep -q 'plugin install' "$HOME/calls.log" || fail "reinstalled"
+  run_setup all --check
+  assert_rc 0
 }
 
 test_check_restore() {

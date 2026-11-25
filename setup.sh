@@ -297,7 +297,7 @@ extra_done() {
 }
 
 claude_extras() {
-  local name desired current mcp_all marketplace_list plugin_list entry id source
+  local name desired current mcp_all marketplace_list plugin_json plugin_list plugin_enabled entry id source
 
   if bili_ready; then
     extra_ok "bili"
