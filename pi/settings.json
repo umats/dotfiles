@@ -15,8 +15,7 @@
     "npm:pi-subagents",
     "npm:pi-fff",
     "git:github.com/obra/superpowers",
-    "npm:pi-claude-bridge",
-    "npm:pi-context-roll"
+    "npm:pi-claude-bridge"
   ],
   "defaultTools": [
     "+codemode"
