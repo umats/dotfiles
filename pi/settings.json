@@ -76,5 +76,7 @@
     "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.90.0",
     "{\"source\":\"npm:@utpalsinghdev/pi-context-window\",\"scope\":\"user\"}": "0.2.1",
     "{\"source\":\"npm:@narumitw/pi-chrome-devtools\",\"scope\":\"user\"}": "0.54.2"
-  }
+  },
+  "enableInstallTelemetry": false,
+  "enableAnalytics": false
 }
