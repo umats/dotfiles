@@ -62,7 +62,7 @@ die() {
 # --- prerequisites (before any change) ---------------------------------------
 
 required=(jq readlink)
-((do_claude)) && required+=(claude npm)
+((do_claude)) && required+=(claude npm git)
 for tool in "${required[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
 done
@@ -96,8 +96,8 @@ show_diff() {
   fi
 }
 
-# Moves DEST to DEST.bak-<timestamp>[-N]; echoes the backup path.
-backup() {
+# Echoes the first unused DEST.bak-<timestamp>[-N] path.
+backup_path() {
   local dest="$1" stamp base candidate n=1
   stamp="$(date +%Y%m%d-%H%M%S)"
   base="$dest.bak-$stamp"
@@ -106,6 +106,13 @@ backup() {
     n=$((n + 1))
     candidate="$base-$((n - 1))"
   done
+  echo "$candidate"
+}
+
+# Moves DEST to DEST.bak-<timestamp>[-N]; echoes the backup path.
+backup() {
+  local dest="$1" candidate
+  candidate="$(backup_path "$dest")"
   mv -n "$dest" "$candidate"
   if [[ -e $dest || -L $dest || ! ( -e $candidate || -L $candidate ) ]]; then
     die "$dest: could not move to $candidate"
@@ -148,13 +155,30 @@ link_apply() {
   esac
 }
 
-adopt() {
+# Copies file DEST over SRC and verifies it; fails (leaving DEST alone) otherwise.
+copy_into_repo() {
   local src="$1" dest="$2"
-  if ! git -C "$REPO" diff --quiet -- "$src"; then
+  cp -f -- "$dest" "$src" || {
+    echo "$dest: not adopted: copy to $src failed"
+    return 1
+  }
+  cmp -s -- "$dest" "$src" || {
+    echo "$dest: not adopted: copy mismatch"
+    return 1
+  }
+}
+
+adopt() {
+  local src="$1" dest="$2" status
+  status="$(git -C "$REPO" status --porcelain -- "$src" 2>/dev/null)" || {
+    echo "$dest: not adopted: cannot check $src with git"
+    return 1
+  }
+  if [[ -n $status ]]; then
     echo "$dest: not adopted: $src has uncommitted changes in the repo"
     return 1
   fi
-  cp -f -- "$dest" "$src"
+  copy_into_repo "$src" "$dest" || return 1
   make_link "$src" "$dest"
   echo "$dest: adopted into $src and relinked"
 }
@@ -335,13 +359,15 @@ claude_extras() {
 
 # A writer (bili, Orca, herdr) may have replaced the settings.json link with a file.
 adopt_replaced_settings() {
-  local src="$REPO/claude/settings.json"
+  local src="$REPO/claude/settings.json" bak
   if [[ -f $claude_settings && ! -L $claude_settings ]]; then
     diff -u "$src" "$claude_settings" || true
-    cp -f -- "$claude_settings" "$src"
+    bak="$(backup_path "$src")"
+    cp -- "$src" "$bak" || die "$src: could not back up to $bak"
+    copy_into_repo "$src" "$claude_settings" || die "$claude_settings: adoption failed, left in place"
     make_link "$src" "$claude_settings"
     changed=$((changed + 1))
-    echo "$claude_settings: adopted external changes into repo"
+    echo "$claude_settings: adopted external changes into repo (previous repo copy: $bak)"
   fi
 }
 

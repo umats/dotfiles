@@ -230,6 +230,8 @@ test_bili_replacing_link_is_adopted() {
   [[ -L $HOME/.claude/settings.json ]] || fail "settings.json is not a link"
   grep -Fq ANTHROPIC_BASE_URL "$REPOX/claude/settings.json" || fail "repo lacks bili env"
   assert_out 'adopted external changes into repo'
+  local baks=("$REPOX"/claude/settings.json.bak-*)
+  [[ -f ${baks[0]} && "$(cat "${baks[0]}")" == '{}' ]] || fail "repo settings.json not backed up before adopt"
 }
 
 test_mcp_changed_config_reapplied() {
@@ -292,6 +294,30 @@ test_check_adopt_refuses_dirty_src() {
   [[ "$(cat "$REPOX/pi/AGENTS.md")" == dirty ]] || fail "dirty src overwritten"
   [[ ! -L $HOME/.claude/CLAUDE.md ]] || fail "dest was relinked"
   assert_out 'uncommitted'
+}
+
+test_check_adopt_refuses_untracked_src() {
+  new_env
+  run_setup all
+  git -C "$REPOX" rm -q --cached pi/AGENTS.md
+  replace_with_plain_file
+  ANSWER=a run_setup all --check
+  [[ "$(cat "$REPOX/pi/AGENTS.md")" == "pi AGENTS.md" ]] || fail "untracked src overwritten"
+  [[ ! -L $HOME/.claude/CLAUDE.md ]] || fail "dest was relinked"
+  assert_out 'uncommitted'
+}
+
+test_check_adopt_copy_failure() {
+  new_env
+  [[ $(id -u) != 0 ]] || fail "cannot test write permission as root"
+  run_setup all
+  replace_with_plain_file
+  chmod a-w "$REPOX/pi" "$REPOX/pi/AGENTS.md"
+  ANSWER=a run_setup all --check
+  chmod u+w "$REPOX/pi" "$REPOX/pi/AGENTS.md"
+  assert_rc 2
+  [[ ! -L $HOME/.claude/CLAUDE.md && "$(cat "$HOME/.claude/CLAUDE.md")" == edited ]] || fail "plain file was lost"
+  assert_out 'not adopted'
 }
 
 test_real_dir_backed_up() {
