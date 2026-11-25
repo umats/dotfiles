@@ -1,5 +1,5 @@
 {
-  "autoUpdate": false,
+  "autoUpdate": true,
   "claude": {
     "nativePort": 18790
   },

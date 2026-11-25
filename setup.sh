@@ -12,7 +12,7 @@ set -euo pipefail
 
 REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
-BILI_PACKAGE="billion-context@0.1.216"
+BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in claude/bili.json)
 AGENTMEMORY_PACKAGE="myagentmemory@0.6.1"
 MARKETPLACES=(
   "claude-plugins-official|anthropics/claude-plugins-official"

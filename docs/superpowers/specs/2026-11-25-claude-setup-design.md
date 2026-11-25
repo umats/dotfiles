@@ -156,12 +156,12 @@ already present with the same config:
 Replaces pi-vcc + pi-context-roll (user's choice). Installed with
 `npm install -g billion-context --prefix=~/.local`, set up with `bili plugin install claude`
 (writes the managed block into settings.json and an MCP entry into `~/.claude.json`).
-Config `claude/bili.json`: `{"autoUpdate":false,"claude":{"nativePort":18790},"compress":{"modelContextLimit":200000,"maxContextLimit":"75%"}}`.
+Config `claude/bili.json`: `{"autoUpdate":true,"claude":{"nativePort":18790},"compress":{"modelContextLimit":200000,"maxContextLimit":"75%"}}`.
 
 Known from the 2026-11-25 trial (one headless run each): peak context 149k vs 237k and −33% cost,
 but bili's summaries lost 3 of 5 recall items that plain Claude kept. User accepted this.
 
-Version pinned to 0.1.216 with `"autoUpdate": false` in `claude/bili.json`. Known costs:
+Installed at the latest version; bili updates itself (`"autoUpdate": true`, user's choice 2026-11-25; was pinned to 0.1.216). Known costs:
 `/remote-control` disappears while bili routes traffic (bili #4693); pi's bridged turns are
 compressed too and fail while the proxy is down; plugin hooks (superpowers, ponytail) may also
 fire inside pi turns (checked after setup and reported).
