@@ -1,0 +1,25 @@
+{
+  "rea": {
+    "type": "stdio",
+    "command": "npx",
+    "args": [
+      "-y",
+      "rea-agents@6.7.0",
+      "mcp"
+    ],
+    "env": {
+      "REA_JADX_MCP_JAR": "/home/tsubus/.local/share/jadx-headless-mcp/0.7.1/jadx-headless-mcp-0.7.1-all.jar"
+    }
+  },
+  "agentmemory": {
+    "type": "stdio",
+    "command": "agent-memory",
+    "args": [
+      "serve",
+      "--mcp"
+    ],
+    "env": {
+      "AGENT_MEMORY_DIR": "~/.pi/agent/memory"
+    }
+  }
+}

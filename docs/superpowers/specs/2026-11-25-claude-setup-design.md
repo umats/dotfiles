@@ -58,7 +58,7 @@ dotfiles/
 ├── claude/
 │   ├── settings.json        → ~/.claude/settings.json            (symlink)
 │   ├── agents/              → ~/.claude/agents                   (symlink, whole dir)
-│   │   ├── Explore.md
+│   │   ├── explore.md
 │   │   ├── worker.md
 │   │   ├── reviewer.md
 │   │   └── researcher.md
@@ -78,6 +78,7 @@ Starts as a copy of today's `~/.claude/settings.json` (theme, Orca and herdr hoo
 statusline) so nothing that works today breaks. Adds:
 
 - `"model": "opus"` (Opus 5.5) and `"effortLevel": "medium"` — main conversation.
+- `"permissions": {"deny": ["Agent(Explore)"]}` — disables the built-in `Explore` subagent so only our lowercase `explore` is used (matching is case-sensitive; built-in `Plan` stays).
 - `extraKnownMarketplaces` + `enabledPlugins` for the plugins below.
 - bili's managed entries (`env.ANTHROPIC_BASE_URL`, `env.DISABLE_AUTO_COMPACT`, its
   SessionStart/SubagentStart hooks), as written by `bili plugin install claude`.
@@ -91,7 +92,7 @@ any subagent. **User decision: keep fork mode on (default), no setting.** Conseq
 
 - Every subagent (reviewer, worker, …) runs in the background; sequential steps (plan → reviews →
   fix → worker → reviews) continue when completion notifications arrive.
-- Claude may fork for side research instead of using `researcher`/`Explore`; forks run on the
+- Claude may fork for side research instead of using `researcher`/`explore`; forks run on the
   main model (Opus, medium).
 - Manual forks: `/subtask <task>`.
 - Turning it off later is one line: `"env": {"CLAUDE_CODE_FORK_SUBAGENT": "0"}`.
@@ -101,7 +102,7 @@ any subagent. **User decision: keep fork mode on (default), no setting.** Conseq
 | Agent | Replaces (pi) | Model | Effort | Tools | Prompt |
 |---|---|---|---|---|---|
 | main conversation | main | Opus 5.5 | medium | all | — |
-| **Explore** (overrides built-in) | scout | haiku | low | read-only search | short: read-only code search, quick/medium/thorough depth |
+| **explore** (replaces built-in Explore, which is denied) | scout | haiku | low | read-only search | short: read-only code search, quick/medium/thorough depth |
 | **worker** | worker | sonnet | high | all | short: do the task as briefed, follow the plan, test, report changed files + what wasn't verified |
 | **reviewer** | reviewer + evidence-auditor | opus | high | Read, Grep, Glob, Bash (for `git diff`), WebSearch, WebFetch; no Edit/Write | blind review, never looks for other reviews; findings P0–P2 with `file:line`; APPROVE/BLOCK verdict; states what it didn't verify; also checks research claims against sources |
 | **researcher** | researcher | sonnet | medium | WebSearch, WebFetch, Read, Write | short brief, a source for every claim |
@@ -185,7 +186,7 @@ from its own path).
 
 ## Verification after setup
 
-- `claude` starts with Opus 5.5 / medium; `/agents` lists Explore, worker, reviewer, researcher.
+- `claude` starts with Opus 5.5 / medium; `/agents` lists explore, worker, reviewer, researcher.
 - `/tasks` shows each subagent's model and effort; 2 reviewers started together run at once.
 - A small superpowers plan actually uses `worker` and `reviewer` without passed models.
 - Haiku accepts `effort: low` (drop the field if Claude ignores it).

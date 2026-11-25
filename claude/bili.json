@@ -1,0 +1,10 @@
+{
+  "autoUpdate": false,
+  "claude": {
+    "nativePort": 18790
+  },
+  "compress": {
+    "modelContextLimit": 200000,
+    "maxContextLimit": "75%"
+  }
+}

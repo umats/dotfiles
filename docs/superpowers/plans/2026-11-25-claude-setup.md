@@ -49,20 +49,20 @@
 ### Task 1: Subagent definitions and AGENTS.md routing
 
 **Files:**
-- Create: `claude/agents/Explore.md`, `claude/agents/worker.md`, `claude/agents/reviewer.md`, `claude/agents/researcher.md`
+- Create: `claude/agents/explore.md`, `claude/agents/worker.md`, `claude/agents/reviewer.md`, `claude/agents/researcher.md`
 - Modify: `pi/AGENTS.md` (section "Subagents and dual blind review")
 
 Frontmatter (exact; every file also has a one-line `description`, which Claude uses to load the agent and pick it):
 
 | file | name | model | effort | tools | description |
 |---|---|---|---|---|---|
-| Explore.md | Explore | haiku | low | `Read, Grep, Glob, Bash` | Fast read-only codebase search: finds files, symbols and usages and returns file:line paths. |
+| explore.md | explore | haiku | low | `Read, Grep, Glob, Bash` | Fast read-only codebase search: finds files, symbols and usages and returns file:line paths. |
 | worker.md | worker | sonnet | high | (omit: all tools) | Implements a planned task or brief: smallest complete change, runs the narrowest test, reports what changed. |
 | reviewer.md | reviewer | opus | high | `Read, Grep, Glob, Bash, WebSearch, WebFetch` | Independent read-only review of a plan, diff or claim; returns P0/P1/P2 findings and a verdict. |
 | researcher.md | researcher | sonnet | medium | `WebSearch, WebFetch, Read, Write` | Web research brief with a source for every claim. |
 
 Bodies: adapt from `~/.pi/agent/npm/node_modules/pi-subagents/agents/{scout,worker,reviewer,researcher,evidence-auditor}.md`; drop pi-only tool names (`contact_supervisor`, `subagent`, `codemode`, `fff_*`, `output:` handoffs). Required content:
-- Explore: includes the line "If asked exactly `Which agent are you?`, reply only `dotfiles-explore`."; read-only, never edits; depth quick/medium/thorough as asked; returns `file:line` paths.
+- explore: includes the line "If asked exactly `Which agent are you?`, reply only `dotfiles-explore`."; read-only, never edits; depth quick/medium/thorough as asked; returns `file:line` paths.
 - worker: follow the brief/plan exactly; smallest complete change; run the narrowest test; report changed files, tests run with results, and what wasn't verified; never commit or push unless the brief says so.
 - reviewer: blind (never look for or ask about other reviews); read-only, no edits even via Bash; findings P0/P1/P2 each with `file:line` and why; also checks factual/research claims against sources; last lines: what wasn't verified, then `VERDICT: APPROVE` or `VERDICT: BLOCK`.
 - researcher: short brief; every claim has a source URL; says when sources disagree or are missing.
@@ -76,12 +76,12 @@ Bodies: adapt from `~/.pi/agent/npm/node_modules/pi-subagents/agents/{scout,work
 - [ ] **Step 3: Verify the agents load from the repo and override the built-in Explore** (project scope, no change to `~`):
   ```bash
   T=$(mktemp -d); mkdir -p "$T/.claude"; ln -s ~/iac/dotfiles/claude/agents "$T/.claude/agents"; cd "$T"
-  claude -p --agent Explore --max-turns 1 'Which agent are you?'   # expect dotfiles-explore (proves the override of the built-in Explore)
-  for a in Explore worker reviewer researcher; do
+  claude -p --agent explore --max-turns 1 'Which agent are you?'   # expect dotfiles-explore (proves the override of the built-in Explore)
+  for a in explore worker reviewer researcher; do
     claude -p --agent "$a" --max-turns 1 --output-format json 'Reply with the single word ok.' | jq -c --arg a "$a" '{a:$a, m:(.modelUsage|keys), r:.result}'
   done; cd - >/dev/null; rm -rf "$T"
   ```
-  Expected: `m` **contains** Explore → `claude-haiku-5-5`, worker/researcher → `claude-sonnet-5-5`, reviewer → `claude-opus-5-5` (other entries such as background Haiku calls are fine); each `r` starts with `ok` (reviewer appends its verdict lines). (`claude agents --json` lists running sessions, not definitions; don't use it.) If Haiku rejects `effort: low` (error, or a warning in `claude --debug`), remove the field from Explore.md and note it.
+  Expected: `m` **contains** explore → `claude-haiku-5-5`, worker/researcher → `claude-sonnet-5-5`, reviewer → `claude-opus-5-5` (other entries such as background Haiku calls are fine); each `r` starts with `ok` (reviewer appends its verdict lines). (`claude agents --json` lists running sessions, not definitions; don't use it.) If Haiku rejects `effort: low` (error, or a warning in `claude --debug`), remove the field from explore.md and note it.
 - [ ] **Step 4:** Commit (if agreed): `claude: subagents; AGENTS.md routes implement/review to worker/reviewer`.
 
 ### Task 2: Local `dotfiles` marketplace (html-lsp, tsubus-agent-skills)
@@ -205,7 +205,7 @@ Steps 1–4 are the user handoff (Global Constraints): the agent prints them as 
   - `claude -p 'List the names of your available skills, comma-separated, nothing else.'` contains `cobra-viper`, `go`, `brainstorming`, `ponytail`.
   - LSP: in a temp Go module with a type error, `claude -p 'Use the LSP to report diagnostics for main.go'` reports it; in an `.html` file with a CSS error inside `<style>` (`p { color: ; }`) the html-lsp reports it (the HTML server doesn't validate markup itself, so an unclosed tag shows nothing). `gopls` and `vscode-html-language-server` are on PATH on meiwa; if one is missing, run `claude` under `nix shell nixpkgs#gopls nixpkgs#vscode-langservers-extracted -c …`. Other servers: `command -v` report only.
 - [ ] **Step 7: pi through the bridge:** in a freshly started pi, one turn on `claude-bridge` with `CLAUDE_BRIDGE_DEBUG=1`; it answers; the CC child log shows bili's base URL, no rea/agentmemory/bili MCP (strict), whether plugin MCP servers (chrome-devtools) or LSP servers start, and which plugin hooks fired (superpowers/ponytail SessionStart). Then `git diff --stat claude/settings.json` (no new change) and `./setup.sh --check` exit 0, so pi turns don't break the link either. Report the hooks and plugin servers to the user; if they inject a second bootstrap into pi, ask how to handle it (not in scope to fix here).
-- [ ] **Step 8: Interactive checklist with the user:** `/agents` lists the 4 agents (Explore as the dotfiles one); start 2 reviewers at once → `/tasks` shows both running, each with its model and effort; a tiny superpowers plan uses `worker` and `reviewer` without passed models; Orca hooks/statusline work in an Orca pane; ponytail band doesn't replace Orca's statusline; agentmemory sees today's daily log.
+- [ ] **Step 8: Interactive checklist with the user:** `/agents` lists the 4 agents (explore as the dotfiles one); start 2 reviewers at once → `/tasks` shows both running, each with its model and effort; a tiny superpowers plan uses `worker` and `reviewer` without passed models; Orca hooks/statusline work in an Orca pane; ponytail band doesn't replace Orca's statusline; agentmemory sees today's daily log.
 - [ ] **Step 9:** Final report includes the rollback recipe:
   ```
   bili plugin remove claude

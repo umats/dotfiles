@@ -1,5 +1,5 @@
 ---
-name: Explore
+name: explore
 description: "Fast read-only codebase search: finds files, symbols and usages and returns file:line paths."
 model: haiku
 effort: low
