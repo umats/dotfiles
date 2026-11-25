@@ -31,17 +31,32 @@ case "$1 ${2:-}" in
   "mcp add-json")
     [[ -f $CJ ]] || echo '{}' >"$CJ"
     file=$CJ edit --arg n "$5" --argjson v "$6" '.mcpServers[$n]=$v' "$CJ" ;;
-  "mcp remove") file=$CJ edit --arg n "$5" 'del(.mcpServers[$n])' "$CJ" ;;
+  "mcp remove")
+    [[ ${STUB_IGNORE_REMOVE:-} == 1 ]] && exit 0
+    if [[ $4 == local ]]; then
+      file=$CJ edit --arg n "$5" --arg p "$PWD" 'del(.projects[$p].mcpServers[$n])' "$CJ"
+    else
+      file=$CJ edit --arg n "$5" 'del(.mcpServers[$n])' "$CJ"
+    fi ;;
   "plugin marketplace")
     case "$3" in
       list) cat "$S/marketplaces.json" ;;
       add)
         case "$4" in */claude) name=dotfiles ;; *) name=${4##*/} ;; esac
         file=$S/marketplaces.json edit --arg n "$name" --arg s "$4" '. + [{name:$n,source:$s}]' "$S/marketplaces.json" ;;
+      remove)
+        [[ ${STUB_IGNORE_REMOVE:-} == 1 ]] && exit 0
+        file=$S/marketplaces.json edit --arg n "$4" 'map(select(.name != $n))' "$S/marketplaces.json" ;;
     esac ;;
   "plugin list") cat "$S/plugins.json" ;;
   "plugin install")
     file=$S/plugins.json edit --arg id "$5" '. + [{id:$id,version:"1.0.0",scope:"user",enabled:true}]' "$S/plugins.json" ;;
+  "plugin uninstall")
+    [[ ${STUB_IGNORE_REMOVE:-} == 1 || ${STUB_IGNORE_UNINSTALL:-} == 1 ]] && exit 0
+    file=$S/plugins.json edit --arg id "$4" 'map(select(.id != $id or .scope != "user"))' "$S/plugins.json"
+    IP=$HOME/.claude/plugins/installed_plugins.json
+    [[ -f $IP ]] && file=$IP edit --arg id "$4" \
+      'if .plugins[$id] then .plugins[$id] |= map(select(.scope != "user")) else . end | if (.plugins[$id] // [] | length) == 0 then del(.plugins[$id]) else . end' "$IP" ;;
   "plugin enable")
     file=$S/plugins.json edit --arg id "$5" 'map(if .id == $id then .enabled = true else . end)' "$S/plugins.json" ;;
 esac
@@ -105,7 +120,7 @@ new_env() {
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home"
   mkdir -p "$HOME"
-  unset STUB_NPM_FAIL STUB_BILI_RENAME
+  unset STUB_NPM_FAIL STUB_BILI_RENAME STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
   export STUB_FIXTURES="$HERE/fixtures" STUB_TEMPLATES="$T/templates"
   STUB="$T/stub"
   write_stubs "$STUB" "$STUB_TEMPLATES"
@@ -210,7 +225,7 @@ test_second_run_is_noop() {
   : >"$HOME/calls.log"
   run_setup all
   assert_rc 0
-  ! grep -Eq ' (install|add|add-json|remove)( |$)' "$HOME/calls.log" || fail "second run changed things: $(cat "$HOME/calls.log")"
+  ! grep -Eq ' (install|add|add-json|remove|uninstall)( |$)' "$HOME/calls.log" || fail "second run changed things: $(cat "$HOME/calls.log")"
   ! grep -Eq '^(bili|npm) ' "$HOME/calls.log" || fail "second run called bili/npm"
   compgen -G "$HOME/.claude/*.bak-*" >/dev/null && fail "backup created"
   assert_out '0 changed'
@@ -398,6 +413,332 @@ test_pi_only_touches_pi() {
   [[ ! -e $HOME/.claude && ! -e $HOME/.config && ! -e $HOME/.claude.json ]] || fail "claude files created"
   [[ ! -f $HOME/calls.log ]] || ! grep -Eq '^(claude|bili|npm) ' "$HOME/calls.log" || fail "claude tools called"
   assert_link_to "$HOME/.pi/agent/settings.json" "$REPOX/pi/settings.json"
+}
+
+# --- prune tests ------------------------------------------------------------
+
+# Settles a fresh machine (everything declared installed) and clears calls.log.
+settle() {
+  new_env
+  run_setup all
+  assert_rc 0
+  : >"$HOME/calls.log"
+}
+
+# add_plugin ID SCOPE: records an install in the stub plugin list and installed_plugins.json.
+add_plugin() {
+  local id="$1" scope="$2" ip="$HOME/.claude/plugins/installed_plugins.json" tmp
+  tmp=$(mktemp)
+  jq --arg id "$id" --arg s "$scope" '. + [{id:$id,version:"1.0.0",scope:$s,enabled:true}]' "$HOME/.stub/plugins.json" >"$tmp" && mv "$tmp" "$HOME/.stub/plugins.json"
+  mkdir -p "$(dirname "$ip")"
+  [[ -f $ip ]] || echo '{"version":2,"plugins":{}}' >"$ip"
+  jq --arg id "$id" --arg s "$scope" '.plugins[$id] += [{scope:$s,version:"1.0.0"}]' "$ip" >"$tmp" && mv "$tmp" "$ip"
+  rm -f "$tmp"
+}
+
+add_marketplace() {
+  local tmp
+  tmp=$(mktemp)
+  jq --arg n "$1" '. + [{name:$n,source:"github"}]' "$HOME/.stub/marketplaces.json" >"$tmp" && mv "$tmp" "$HOME/.stub/marketplaces.json"
+  rm -f "$tmp"
+}
+
+# edit_claude_json JQ_ARGS...: rewrites ~/.claude.json with jq.
+edit_claude_json() {
+  local tmp
+  tmp=$(mktemp)
+  jq "$@" "$HOME/.claude.json" >"$tmp" && mv "$tmp" "$HOME/.claude.json"
+  rm -f "$tmp"
+}
+
+find_pruned() {
+  local d=("$HOME"/.local/state/dotfiles-setup/pruned-*)
+  [[ ${#d[@]} == 1 && -d ${d[0]} ]] || fail "expected exactly one pruned dir, got: ${d[*]}"
+  PRUNED="${d[0]}"
+}
+assert_no_pruned() { ! compgen -G "$HOME/.local/state/dotfiles-setup/pruned-*" >/dev/null || fail "a pruned dir exists"; }
+assert_no_removals() { ! grep -Eq ' (remove|uninstall)( |$)' "$HOME/calls.log" || fail "removal called: $(cat "$HOME/calls.log")"; }
+
+test_prune_user_plugin() {
+  settle
+  add_plugin foo@claude-plugins-official user
+  add_plugin bar@claude-plugins-official project
+  run_setup all --check
+  assert_rc 2
+  assert_out 'plugin foo@claude-plugins-official: not in repo'
+  ! grep -Fq 'plugin bar@' "$T/out" || fail "project plugin reported"
+  ! grep -Fq '@builtin' "$T/out" || fail "builtin plugin reported"
+  assert_no_removals
+  assert_no_pruned
+  run_setup all
+  assert_rc 0
+  grep -Fxq 'claude plugin uninstall --keep-data foo@claude-plugins-official' "$HOME/calls.log" || fail "no uninstall: $(cat "$HOME/calls.log")"
+  [[ "$(grep -c 'plugin uninstall' "$HOME/calls.log")" == 1 ]] || fail "unexpected uninstalls: $(cat "$HOME/calls.log")"
+  run_setup all --check
+  assert_rc 0
+}
+
+test_prune_marketplace() {
+  settle
+  add_marketplace x
+  run_setup all --check
+  assert_rc 2
+  assert_out 'marketplace x: not in repo'
+  assert_no_removals
+  run_setup all
+  assert_rc 0
+  grep -Fxq 'claude plugin marketplace remove x' "$HOME/calls.log" || fail "not removed: $(cat "$HOME/calls.log")"
+  run_setup all --check
+  assert_rc 0
+}
+
+test_prune_marketplace_kept_when_project_plugin_uses_it() {
+  settle
+  add_marketplace x
+  add_plugin bar@x project
+  run_setup all --check
+  assert_rc 0
+  assert_out 'marketplace x still used by bar@x, left alone'
+  run_setup all
+  assert_rc 0
+  assert_out 'marketplace x still used by bar@x, left alone'
+  assert_no_removals
+  assert_no_pruned
+}
+
+test_prune_copies_json_state_before_first_removal() {
+  settle
+  add_marketplace x
+  add_plugin foo@claude-plugins-official user
+  cp "$HOME/.claude.json" "$T/orig.json"
+  cp "$HOME/.claude/plugins/installed_plugins.json" "$T/orig-installed.json"
+  run_setup all
+  assert_rc 0
+  find_pruned
+  cmp -s "$T/orig.json" "$PRUNED/.claude.json" || fail ".claude.json copy differs"
+  cmp -s "$T/orig-installed.json" "$PRUNED/.claude/plugins/installed_plugins.json" || fail "installed_plugins.json copy differs"
+  [[ "$(stat -c %a "$PRUNED/.claude.json")" == 600 ]] || fail ".claude.json copy is not mode 600"
+  [[ "$(stat -c %a "$PRUNED")" == 700 ]] || fail "pruned dir is not mode 700"
+  assert_out "$PRUNED"
+}
+
+test_prune_creates_no_pruned_dir_in_check_or_noop() {
+  settle
+  add_marketplace x
+  run_setup all --check
+  assert_rc 2
+  assert_no_pruned
+  run_setup all
+  assert_rc 0
+  find_pruned
+  run_setup all
+  assert_rc 0
+  assert_out '0 changed'
+  find_pruned
+}
+
+test_prune_marketplace_used_only_by_extra_plugin() {
+  settle
+  add_marketplace x
+  add_plugin foo@x user
+  run_setup all --check
+  assert_rc 2
+  assert_out 'plugin foo@x: not in repo'
+  assert_out 'marketplace x: not in repo'
+  ! grep -Fq 'still used' "$T/out" || fail "reported as still used in check"
+  run_setup all
+  assert_rc 0
+  grep -Fxq 'claude plugin uninstall --keep-data foo@x' "$HOME/calls.log" || fail "plugin not uninstalled"
+  grep -Fxq 'claude plugin marketplace remove x' "$HOME/calls.log" || fail "marketplace not removed"
+  run_setup all --check
+  assert_rc 0
+}
+
+test_prune_ineffective_removal_is_not_a_change() {
+  settle
+  export STUB_IGNORE_REMOVE=1
+  add_plugin foo@claude-plugins-official user
+  add_marketplace x
+  run_setup all
+  assert_rc 0
+  assert_out 'removal had no effect'
+  assert_out '0 changed'
+  assert_out 'left alone'
+  run_setup all --check
+  assert_rc 2
+}
+
+test_prune_marketplace_kept_when_uninstall_fails() {
+  settle
+  export STUB_IGNORE_UNINSTALL=1
+  add_marketplace x
+  add_plugin foo@x user
+  run_setup all
+  assert_rc 0
+  assert_out 'marketplace x still used by foo@x, left alone'
+  ! grep -Fxq 'claude plugin marketplace remove x' "$HOME/calls.log" || fail "marketplace removed despite installed plugin"
+}
+
+test_prune_copies_marketplace_clone_and_plugin_cache() {
+  settle
+  add_marketplace x
+  add_plugin foo@claude-plugins-official user
+  mkdir -p "$HOME/.claude/plugins/marketplaces/x" "$HOME/.claude/plugins/cache/claude-plugins-official/foo"
+  echo clone >"$HOME/.claude/plugins/marketplaces/x/f"
+  echo cache >"$HOME/.claude/plugins/cache/claude-plugins-official/foo/f"
+  run_setup all
+  assert_rc 0
+  find_pruned
+  [[ "$(cat "$PRUNED/.claude/plugins/marketplaces/x/f")" == clone ]] || fail "marketplace clone not copied"
+  [[ "$(cat "$PRUNED/.claude/plugins/cache/claude-plugins-official/foo/f")" == cache ]] || fail "plugin cache not copied"
+  [[ -f $HOME/.claude/plugins/marketplaces/x/f ]] || fail "clone was moved, not copied"
+}
+
+test_prune_one_pruned_dir_per_run() {
+  settle
+  add_plugin foo@claude-plugins-official user
+  edit_claude_json '.mcpServers["code-review-graph"]={command:"x"}'
+  mkdir -p "$HOME/.claude/skills/foo"
+  echo '{}' >"$HOME/.mcp.json"
+  run_setup all
+  assert_rc 0
+  find_pruned
+}
+
+test_prune_unwritable_pruned_dir_dies() {
+  settle
+  [[ $(id -u) != 0 ]] || fail "cannot test write permission as root"
+  echo '{"mcpServers":{"x":{}}}' >"$HOME/.mcp.json"
+  mkdir -p "$T/ro"
+  chmod a-w "$T/ro"
+  export XDG_STATE_HOME="$T/ro"
+  run_setup all
+  chmod u+w "$T/ro"
+  assert_rc 1
+  [[ -f $HOME/.mcp.json ]] || fail "file was removed"
+}
+
+test_prune_skips_linked_container_dir() {
+  settle
+  mkdir -p "$T/shared/foo"
+  ln -s "$T/shared" "$HOME/.claude/skills"
+  run_setup all --check
+  assert_rc 0
+  assert_out "$HOME/.claude/skills is a link, left alone"
+  run_setup all
+  assert_rc 0
+  assert_out "is a link, left alone"
+  [[ -d $T/shared/foo ]] || fail "linked dir entries were touched"
+  assert_no_pruned
+}
+
+test_prune_plugin_at_user_and_project_scope() {
+  settle
+  add_marketplace x
+  add_plugin foo@x user
+  add_plugin foo@x project
+  run_setup all
+  assert_rc 0
+  [[ "$(grep -c 'plugin uninstall' "$HOME/calls.log")" == 1 ]] || fail "expected one uninstall: $(cat "$HOME/calls.log")"
+  jq -e '.plugins["foo@x"] | length == 1 and .[0].scope == "project"' "$HOME/.claude/plugins/installed_plugins.json" >/dev/null || fail "project entry lost"
+  assert_out 'marketplace x still used by foo@x, left alone'
+  ! grep -Fxq 'claude plugin marketplace remove x' "$HOME/calls.log" || fail "marketplace removed"
+}
+
+test_prune_keeps_hooks_referenced_by_repo_settings() {
+  settle
+  mkdir -p "$HOME/.claude/hooks"
+  echo a >"$HOME/.claude/hooks/new.sh"
+  echo b >"$HOME/.claude/hooks/other.sh"
+  echo "{\"hooks\":{\"x\":\"bash '$HOME/.claude/hooks/new.sh'\"}}" >"$REPOX/claude/settings.json"
+  run_setup all
+  assert_rc 0
+  [[ -f $HOME/.claude/hooks/new.sh ]] || fail "referenced hook was moved"
+  [[ ! -e $HOME/.claude/hooks/other.sh ]] || fail "unreferenced hook kept"
+  find_pruned
+  [[ "$(cat "$PRUNED/.claude/hooks/other.sh")" == b ]] || fail "hook not in pruned dir"
+}
+
+test_prune_user_mcp() {
+  settle
+  edit_claude_json '.mcpServers["code-review-graph"]={command:"x"}'
+  run_setup all --check
+  assert_rc 2
+  assert_out 'mcp code-review-graph: not in repo'
+  assert_no_removals
+  run_setup all
+  assert_rc 0
+  grep -Fxq 'claude mcp remove --scope user code-review-graph' "$HOME/calls.log" || fail "not removed"
+  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == bili,rea ]] || fail "wrong servers left: $(jq -c .mcpServers "$HOME/.claude.json")"
+  run_setup all --check
+  assert_rc 0
+}
+
+test_prune_local_scope_mcp() {
+  settle
+  mkdir -p "$T/proj"
+  # shellcheck disable=SC2016 # $p and $g are jq variables
+  edit_claude_json --arg p "$T/proj" --arg g "$T/gone" '.projects={($p):{mcpServers:{foo:{command:"x"}}},($g):{mcpServers:{bar:{command:"y"}}}}'
+  run_setup all --check
+  assert_rc 2
+  assert_out 'mcp foo'
+  assert_out "$T/gone"
+  assert_no_removals
+  run_setup all
+  assert_rc 0
+  grep -Fxq 'claude mcp remove --scope local foo' "$HOME/calls.log" || fail "local entry not removed"
+  [[ "$(jq -c --arg p "$T/proj" '.projects[$p].mcpServers' "$HOME/.claude.json")" == '{}' ]] || fail "foo still registered"
+  jq -e --arg g "$T/gone" '.projects[$g].mcpServers.bar' "$HOME/.claude.json" >/dev/null || fail "entry of missing project was edited"
+  run_setup all --check
+  assert_rc 0
+  assert_out 'left alone'
+}
+
+test_prune_home_mcp_json_moved() {
+  settle
+  echo '{"mcpServers":{"code-review-graph":{}}}' >"$HOME/.mcp.json"
+  run_setup all --check
+  assert_rc 2
+  assert_out '.mcp.json'
+  [[ -f $HOME/.mcp.json ]] || fail "moved in check mode"
+  run_setup all
+  assert_rc 0
+  [[ ! -e $HOME/.mcp.json ]] || fail ".mcp.json still in place"
+  find_pruned
+  [[ "$(cat "$PRUNED/.mcp.json")" == '{"mcpServers":{"code-review-graph":{}}}' ]] || fail "contents differ"
+  run_setup all --check
+  assert_rc 0
+}
+
+test_prune_claude_dirs_moved_and_kept() {
+  settle
+  mkdir -p "$HOME/.claude/skills/foo" "$HOME/.claude/skills/synced" "$HOME/.claude/skills/orca-cli" "$HOME/.claude/skills/.hidden" "$HOME/.claude/commands" "$HOME/.claude/hooks" "$HOME/.claude/rules"
+  echo s >"$HOME/.claude/skills/foo/SKILL.md"
+  echo c >"$HOME/.claude/commands/acp-cache.md"
+  echo c >"$HOME/.claude/commands/mine.md"
+  echo h >"$HOME/.claude/hooks/herdr-agent-state.sh"
+  echo r >"$HOME/.claude/rules/r.md"
+  run_setup all --check
+  assert_rc 2
+  assert_out 'skill foo'
+  assert_out 'command mine.md'
+  assert_out 'rule r.md'
+  [[ -d $HOME/.claude/skills/foo ]] || fail "moved in check mode"
+  run_setup all
+  assert_rc 0
+  find_pruned
+  [[ "$(cat "$PRUNED/.claude/skills/foo/SKILL.md")" == s ]] || fail "skill not in pruned dir"
+  [[ -f $PRUNED/.claude/commands/mine.md && -f $PRUNED/.claude/rules/r.md ]] || fail "entries not in pruned dir"
+  local kept
+  for kept in skills/synced skills/orca-cli skills/.hidden commands/acp-cache.md hooks/herdr-agent-state.sh; do
+    [[ -e $HOME/.claude/$kept ]] || fail "$kept was moved"
+  done
+  [[ ! -e $HOME/.claude/skills/foo && ! -e $HOME/.claude/commands/mine.md ]] || fail "extras still in place"
+  run_setup all
+  assert_rc 0
+  assert_out '0 changed'
+  compgen -G "$HOME/.claude/*/*.bak-*" >/dev/null && fail "backup created"
+  find_pruned
 }
 
 # --- runner -----------------------------------------------------------------

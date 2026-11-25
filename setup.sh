@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Link pi and Claude Code config from this repo into $HOME and register
-# Claude Code MCP servers, marketplaces and plugins.
+# Claude Code MCP servers, marketplaces and plugins. Also prunes what the repo
+# doesn't declare: undeclared Claude plugins, marketplaces, MCP servers,
+# ~/.mcp.json and user-written skills/commands/hooks/rules/output-styles are
+# removed through the claude CLI or moved (never deleted) to
+# ~/.local/state/dotfiles-setup/pruned-<timestamp>; --check only reports them.
 #
 # Usage: setup.sh [pi|claude|all] [--check]
 # Exit: 0 success / clean check, 1 error, 2 --check found problems.
@@ -50,9 +54,21 @@ do_claude=0
 [[ $part == pi || $part == all ]] && do_pi=1
 [[ $part == claude || $part == all ]] && do_claude=1
 
+# Claude files that are not in the repo but must never be pruned (globs on <dir>/<name>).
+KEEP_FILES=(
+  'skills/synced'
+  'skills/orca-*'
+  'skills/orchestration'
+  'commands/acp-cache.md'
+  'hooks/herdr-agent-state.sh'
+)
+
 changed=0
 ok=0
 problems=0
+left=0
+pruned_dir=""
+snapshot_done=0
 
 die() {
   echo "setup.sh: $*" >&2
@@ -367,6 +383,247 @@ claude_extras() {
   done
 }
 
+# --- prune ---------------------------------------------------------------------
+
+# Creates the pruned dir once per run (call from the main shell, never inside $(...)).
+ensure_pruned_dir() {
+  [[ -z $pruned_dir ]] || return 0
+  local base stamp candidate n=1
+  base="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-setup"
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$base" || die "$base: cannot create the dir for removed files"
+  candidate="$base/pruned-$stamp"
+  until mkdir -m 700 "$candidate" 2>/dev/null; do
+    [[ -e $candidate || -L $candidate ]] || die "$candidate: cannot create the dir for removed files"
+    candidate="$base/pruned-$stamp-$n"
+    n=$((n + 1))
+  done
+  pruned_dir="$candidate"
+}
+
+# Copies the CLI-managed state files into the pruned dir once, before the first CLI removal.
+prepare_cli_removal() {
+  ensure_pruned_dir
+  ((snapshot_done)) && return 0
+  local rel src dest
+  for rel in .claude.json .claude/plugins/installed_plugins.json .claude/plugins/known_marketplaces.json; do
+    src="$HOME/$rel"
+    dest="$pruned_dir/$rel"
+    [[ -f $src ]] || continue
+    { mkdir -p "$(dirname "$dest")" && cp -- "$src" "$dest" && cmp -s -- "$src" "$dest" && chmod 600 "$dest"; } \
+      || die "$src: could not copy to $dest, nothing removed"
+  done
+  snapshot_done=1
+}
+
+# Copies directory SRC (if it exists) to the same $HOME-relative path in the pruned dir.
+copy_dir_to_pruned() {
+  local src="$1" dest="$pruned_dir/${1#"$HOME"/}"
+  [[ -d $src ]] || return 0
+  { mkdir -p "$(dirname "$dest")" && cp -a -- "$src" "$dest"; } || die "$src: could not copy to $dest"
+}
+
+# Moves SRC to the same $HOME-relative path in the pruned dir; sets moved_to.
+move_to_pruned() {
+  local src="$1" dest
+  ensure_pruned_dir
+  dest="$pruned_dir/${src#"$HOME"/}"
+  mkdir -p "$(dirname "$dest")" || die "$dest: cannot create parent dir"
+  mv -n -- "$src" "$dest" || true
+  if [[ -e $src || -L $src || ! ( -e $dest || -L $dest ) ]]; then
+    die "$src: could not move to $dest"
+  fi
+  moved_to="$dest"
+}
+
+# After a CLI removal: counts it as done unless ITEM is still present (STILL_PRESENT = 0 | 1).
+finish_removal() {
+  local item="$1" still_present="$2"
+  if ((still_present)); then
+    left=$((left + 1))
+    echo "warning: $item: removal had no effect, left alone"
+  else
+    extra_done "$item" "removed"
+  fi
+}
+
+list_plugins() { (cd / && claude plugin list --json </dev/null); }
+
+# Prints the undeclared user-scope plugin ids.
+undeclared_plugins() {
+  local declared id
+  declared="$(printf '%s\n' "${PLUGINS[@]}")"
+  while IFS= read -r id; do
+    [[ $id == *@builtin ]] && continue
+    grep -Fxq -- "$id" <<<"$declared" || echo "$id"
+  done < <(list_plugins | jq -r '.[] | select(.scope == "user") | .id' | sort -u)
+}
+
+# Prints the non-user installs of plugin ID recorded in installed_plugins.json.
+other_scope_installs() {
+  local file="$HOME/.claude/plugins/installed_plugins.json"
+  [[ -f $file ]] || return 0
+  jq -c --arg id "$1" '[(.plugins[$id] // [])[] | select(.scope != "user")]' "$file"
+}
+
+# Prints the ids of installed plugins from marketplace NAME. User-scope installs of
+# the ids listed in GONE (one per line) are treated as already uninstalled.
+marketplace_users() {
+  local name="$1" gone="$2" file="$HOME/.claude/plugins/installed_plugins.json" id scope
+  while IFS=$'\t' read -r id scope; do
+    [[ $id == *"@$name" ]] || continue
+    if [[ $scope == user && -n $gone ]] && grep -Fxq -- "$id" <<<"$gone"; then continue; fi
+    echo "$id"
+  done < <(
+    [[ -f $file ]] && jq -r '(.plugins // {}) | to_entries[] | .key as $id | .value[] | "\($id)\t\(.scope)"' "$file"
+    list_plugins | jq -r '.[] | "\(.id)\t\(.scope)"'
+  ) | sort -u
+}
+
+prune_plugins() {
+  local id plugin mkt before after
+  plugin_gone="$(undeclared_plugins)"
+  [[ -n $plugin_gone ]] || return 0
+  while IFS= read -r id; do
+    if ((check)); then
+      extra_problem "plugin $id" "not in repo (setup.sh removes it)"
+      continue
+    fi
+    prepare_cli_removal
+    plugin="${id%@*}"
+    mkt="${id##*@}"
+    copy_dir_to_pruned "$HOME/.claude/plugins/cache/$mkt/$plugin"
+    before="$(other_scope_installs "$id")"
+    if ! (cd / && claude plugin uninstall --keep-data "$id" </dev/null); then
+      echo "warning: plugin $id: uninstall command failed"
+    fi
+    if list_plugins | jq -e --arg id "$id" 'any(.[]; .scope == "user" and .id == $id)' >/dev/null; then
+      finish_removal "plugin $id" 1
+    else
+      finish_removal "plugin $id" 0
+    fi
+    after="$(other_scope_installs "$id")"
+    [[ $before == "$after" ]] || echo "warning: plugin $id: installs at other scopes changed"
+  done <<<"$plugin_gone"
+  # --check uninstalls nothing: marketplace_users treats the reported extras as gone; apply reads fresh state
+  ((check)) || plugin_gone=""
+}
+
+prune_marketplaces() {
+  local entry name users declared=""
+  for entry in "${MARKETPLACES[@]}"; do declared+="${entry%%|*}"$'\n'; done
+  while IFS= read -r name; do
+    [[ -n $name ]] || continue
+    grep -Fxq -- "$name" <<<"$declared" && continue
+    users="$(marketplace_users "$name" "$plugin_gone")"
+    if [[ -n $users ]]; then
+      users="${users//$'\n'/, }"
+      echo "warning: marketplace $name still used by $users, left alone"
+    elif ((check)); then
+      extra_problem "marketplace $name" "not in repo (setup.sh removes it)"
+    else
+      prepare_cli_removal
+      copy_dir_to_pruned "$HOME/.claude/plugins/marketplaces/$name"
+      if ! (cd / && claude plugin marketplace remove "$name" </dev/null); then
+        echo "warning: marketplace $name: remove command failed"
+      fi
+      if (cd / && claude plugin marketplace list --json </dev/null) | jq -e --arg n "$name" 'any(.[]; .name == $n)' >/dev/null; then
+        finish_removal "marketplace $name" 1
+      else
+        finish_removal "marketplace $name" 0
+      fi
+    fi
+  done < <(cd / && claude plugin marketplace list --json </dev/null | jq -r '.[].name')
+}
+
+prune_mcp() {
+  local name project declared
+  [[ -f $claude_json ]] || return 0
+  declared="$(jq -r 'keys[]' "$REPO/claude/mcp.json")"$'\nbili'
+  while IFS= read -r name; do
+    grep -Fxq -- "$name" <<<"$declared" && continue
+    if ((check)); then
+      extra_problem "mcp $name" "not in repo (setup.sh removes it)"
+      continue
+    fi
+    prepare_cli_removal
+    if ! (cd / && claude mcp remove --scope user "$name" </dev/null); then
+      echo "warning: mcp $name: remove command failed"
+    fi
+    if [[ -n "$(current_mcp "$name")" ]]; then finish_removal "mcp $name" 1; else finish_removal "mcp $name" 0; fi
+  done < <(jq -r '.mcpServers // {} | keys[]' "$claude_json")
+
+  while IFS=$'\t' read -r project name; do
+    [[ -n $name ]] || continue
+    if [[ ! -d $project ]]; then
+      echo "warning: mcp $name (local scope of $project): project dir is gone, left alone"
+    elif ((check)); then
+      extra_problem "mcp $name (local scope of $project)" "not in repo (setup.sh removes it)"
+    else
+      prepare_cli_removal
+      if ! (cd "$project" && claude mcp remove --scope local "$name" </dev/null); then
+        echo "warning: mcp $name (local scope of $project): remove command failed"
+      fi
+      if jq -e --arg p "$project" --arg n "$name" '.projects[$p].mcpServers[$n]' "$claude_json" >/dev/null 2>&1; then
+        finish_removal "mcp $name (local scope of $project)" 1
+      else
+        finish_removal "mcp $name (local scope of $project)" 0
+      fi
+    fi
+  done < <(jq -r '(.projects // {}) | to_entries[] | .key as $p | (.value.mcpServers // {}) | keys[] | "\($p)\t\(.)"' "$claude_json")
+}
+
+# Succeeds if <dir>/<name> must stay: a KEEP_FILES glob or a hook the repo settings.json references.
+claude_file_kept() {
+  local dir="$1" name="$2" glob
+  for glob in "${KEEP_FILES[@]}"; do
+    # shellcheck disable=SC2053 # the glob is meant to match
+    [[ "$dir/$name" == $glob ]] && return 0
+  done
+  [[ $dir == hooks ]] && grep -Fq -- ".claude/hooks/$name" "$REPO/claude/settings.json"
+}
+
+prune_claude_files() {
+  local dir entry name kind
+  if [[ -e $HOME/.mcp.json || -L $HOME/.mcp.json ]]; then
+    if ((check)); then
+      extra_problem "file $HOME/.mcp.json" "not in repo (setup.sh removes it)"
+    else
+      move_to_pruned "$HOME/.mcp.json"
+      extra_done "file $HOME/.mcp.json" "moved to $moved_to"
+    fi
+  fi
+  shopt -s nullglob
+  for dir in skills commands hooks rules output-styles; do
+    if [[ -L $HOME/.claude/$dir ]]; then
+      echo "warning: $HOME/.claude/$dir is a link, left alone"
+      continue
+    fi
+    [[ -d $HOME/.claude/$dir ]] || continue
+    kind="${dir%s}"
+    for entry in "$HOME/.claude/$dir"/*; do
+      name="${entry##*/}"
+      claude_file_kept "$dir" "$name" && continue
+      if ((check)); then
+        extra_problem "$kind $name" "not in repo (setup.sh removes it)"
+      else
+        move_to_pruned "$entry"
+        extra_done "$kind $name" "moved to $moved_to"
+      fi
+    done
+  done
+  shopt -u nullglob
+}
+
+# Removes (or with --check reports) Claude things the repo doesn't declare.
+claude_prune() {
+  plugin_gone=""
+  prune_plugins
+  prune_marketplaces
+  prune_mcp
+  prune_claude_files
+}
+
 # A writer (bili, Orca, herdr) may have replaced the settings.json link with a file.
 adopt_replaced_settings() {
   local src="$REPO/claude/settings.json" bak
@@ -400,11 +657,16 @@ install_tools() {
 ((do_pi)) && link_pi
 ((do_claude)) && link_claude
 ((do_claude)) && claude_extras
+((do_claude)) && claude_prune
 ((do_claude && !check)) && adopt_replaced_settings
 
 if ((check)); then
   echo "$problems problems, $ok ok"
   ((problems == 0)) || exit 2
 else
-  echo "$changed changed, $ok ok"
+  echo "$changed changed, $ok ok, $left left alone"
+  if [[ -n $pruned_dir ]]; then
+    echo "pruned: removed items are saved in $pruned_dir"
+    echo "  it holds a copy of ~/.claude.json with tokens; delete it once no longer needed"
+  fi
 fi
