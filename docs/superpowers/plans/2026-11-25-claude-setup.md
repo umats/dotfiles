@@ -32,7 +32,7 @@
 - **tsubus-agent-skills** comes from npm (`{"source":"npm","package":"tsubus-agent-skills"}`) as a second plugin in the `dotfiles` marketplace. The git tree lacks 6 gitignored skills imported at pack time, so a git source won't do. No change in the tsubus-agent-skills repo.
 - **chrome-devtools:** plugin `chrome-devtools-mcp@claude-plugins-official`, not an `mcp.json` entry.
 - **context7:** no plugin; the claude.ai connector provides it (Task 6 checks it survives bili; if not, add `context7@claude-plugins-official` to setup.sh's plugin list and rerun, so new machines get it too).
-- **bili self-update off** (`"autoUpdate": false` in `bili.json`). The advisory watcher (`advisoryCheck`, default on) stays on: it only force-moves out of known-broken versions, which we want. setup.sh installs bili only when `bili` is missing (it never downgrades such a move); Task 6 reports `bili --version`.
+- **bili self-update on** (`"autoUpdate": true` in `bili.json`; changed from off at the user's request, see the spec). The advisory watcher (`advisoryCheck`, default on) stays on: it only force-moves out of known-broken versions, which we want. setup.sh installs bili only when `bili` is missing (it never downgrades such a move); Task 6 reports `bili --version`.
 - **bili port pinned** (`"claude": {"nativePort": 18790}` in `bili.json`; free on meiwa as of 2026-11-25): bili's SessionStart hook re-pins `ANTHROPIC_BASE_URL` to the live port each session, so without a fixed port every port change would show up as a repo diff.
 - **Order in setup.sh:** npm installs first (no config change), then links, then `bili plugin install claude` writing through the link, then MCP/marketplaces/plugins, then adopt any link a writer replaced. A failed npm install leaves `$HOME` unchanged.
 
@@ -183,7 +183,7 @@ Tests (`test/setup_test.sh`, plain bash, one function per test, runner prints PA
 
 - [ ] **Step 1:** `claude/settings.json` = `jq '. + {model:"opus", effortLevel:"medium"}' ~/.claude/settings.json` (keeps theme, Orca/herdr hooks, statusLine). Secret grep → no hits. (Task 6 Step 2 refreshes it right before linking.)
 - [ ] **Step 2:** `claude/mcp.json` = `{"rea": <pi/mcp.json's rea entry verbatim>, "agentmemory": {"type":"stdio","command":"agent-memory","args":["serve","--mcp"],"env":{"AGENT_MEMORY_DIR":"~/.pi/agent/memory"}}}` — `agentmemory` only if Task 3 passed; its `args` as confirmed in Task 3 Step 1.
-- [ ] **Step 3:** `claude/bili.json` = `{"autoUpdate": false, "claude": {"nativePort": 18790}, "compress": {"modelContextLimit": 200000, "maxContextLimit": "75%"}}` (keys from bili 0.1.216 `docs/configuration.md`; re-check `claude.nativePort` and `compress` there).
+- [ ] **Step 3:** `claude/bili.json` = `{"autoUpdate": true, "claude": {"nativePort": 18790}, "compress": {"modelContextLimit": 200000, "maxContextLimit": "75%"}}` (keys from bili 0.1.216 `docs/configuration.md`; re-check `claude.nativePort` and `compress` there).
 - [ ] **Step 4:** `jq . claude/*.json >/dev/null` → valid; `jq -e '.provider.strictMcpConfig == true' pi/claude-bridge.json`.
 - [ ] **Step 5:** Commit (if agreed).
 

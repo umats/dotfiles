@@ -512,7 +512,7 @@ prune_plugins() {
     plugin="${id%@*}"
     mkt="${id##*@}"
     copy_dir_to_pruned "$HOME/.claude/plugins/cache/$mkt/$plugin"
-    before="$(other_scope_installs "$id")"
+    before="$(other_scope_installs "$id")" || before=unreadable
     if ! (cd / && claude plugin uninstall --keep-data "$id" </dev/null); then
       echo "warning: plugin $id: uninstall command failed"
     fi
@@ -522,7 +522,7 @@ prune_plugins() {
     else
       finish_removal "plugin $id" 0
     fi
-    after="$(other_scope_installs "$id")"
+    after="$(other_scope_installs "$id")" || after=unreadable
     [[ $before == "$after" ]] || echo "warning: plugin $id: installs at other scopes changed"
   done <<<"$plugin_gone"
   # --check uninstalls nothing: marketplace_users treats the reported extras as gone; apply reads fresh state
@@ -609,7 +609,8 @@ keep_glob_matches() {
 claude_file_kept() {
   local dir="$1" name="$2"
   keep_glob_matches "$dir/$name" "${KEEP_FILES[@]}" && return 0
-  [[ $dir == hooks ]] && grep -Fq -- ".claude/hooks/$name" "$REPO/claude/settings.json"
+  # also the live file: a writer may have replaced the link this run, adopted later
+  [[ $dir == hooks ]] && grep -Fqs -- ".claude/hooks/$name" "$REPO/claude/settings.json" "$claude_settings"
 }
 
 prune_claude_files() {

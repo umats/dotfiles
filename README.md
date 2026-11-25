@@ -29,11 +29,12 @@ unavailable); pi via `enableInstallTelemetry`/`enableAnalytics: false` in
 
 Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
 
-1. **Prerequisites.** A NixOS host with the `roles/ai-cli` role from
-   `~/iac/nixos` (provides `claude`, `pi`, `npm`, `uv`, `git`, `jq` and the LSP
-   servers the Claude LSP plugins use), switched. `~/.local/bin` must be on your
-   login `PATH` (bili and basic-memory are installed there); `setup.sh` warns if
-   it isn't.
+1. **Prerequisites.** `claude` and `pi` installed, plus `git`, `jq`, `npm`
+   and `uv` on `PATH` (`setup.sh` stops if one is missing). On NixOS hosts
+   `git`/`jq`/`uv` come from `base/core.nix` in `~/iac/nixos`, and the
+   `roles/ai-cli` role provides the LSP servers the Claude LSP plugins use.
+   `~/.local/bin` must be on your login `PATH` (bili and basic-memory are
+   installed there); `setup.sh` warns if it isn't.
 2. **Clone to `~/iac/dotfiles`.** `claude/settings.json` uses absolute
    `/home/tsubus/...` paths, so keep this location.
    ```bash
@@ -43,10 +44,15 @@ Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
 3. **Close every pi and Claude Code session** of this user (`pgrep -u "$USER" -a claude; pgrep -u "$USER" -af '/pi( |$)'`).
    Running sessions rewrite `~/.claude.json` and keep loaded extensions.
    Run the rest from a plain terminal.
-4. **Check first** (changes nothing):
+4. **Check first:**
    ```bash
    ./setup.sh --check    # exit 0 clean, 2 problems found
    ```
+   It changes nothing, except when a linked file was replaced by a plain file:
+   then it shows the diff and asks `[a]dopt into repo / [r]estore link / [s]kip`.
+   `s` defers. Adopt copies the local file over the repo file (its old version
+   stays in git; review before committing). Restore moves the local file to
+   `*.bak-<timestamp>` and relinks.
    Read the list. Everything reported as `not in repo (setup.sh removes it)`
    will be removed on the next step: plugins, marketplaces, MCP servers, pi
    packages, `~/.mcp.json`, and files under `~/.claude/{skills,commands,hooks,rules,output-styles}`
@@ -56,10 +62,9 @@ Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
    ```bash
    ./setup.sh            # or: ./setup.sh pi | ./setup.sh claude
    ```
-   If a linked file was replaced by a plain file, it shows the diff and asks
-   `[a]dopt into repo / [r]estore link / [s]kip`. Adopt keeps the local version
-   (commit it afterwards), restore keeps the repo version; either way the old
-   file is backed up next to it as `*.bak-<timestamp>`.
+   Apply never asks: a linked file replaced by a plain file is shown as a
+   diff, moved to `*.bak-<timestamp>` and relinked (adopting is only offered
+   by `--check`).
    The old `myagentmemory` npm global is not pruned by `setup.sh`; remove it by
    hand: `npm rm -g --prefix ~/.local myagentmemory`.
    Removed items are saved, never deleted, in the `pruned:` dir it prints
@@ -76,10 +81,12 @@ Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
 ## Update
 
 ```bash
-cd ~/iac/dotfiles && git pull && ./setup.sh --check && ./setup.sh
+cd ~/iac/dotfiles && git pull
+./setup.sh --check    # read what it will change or remove
+./setup.sh
 ```
 
-A second `./setup.sh` run prints `0 changed`.
+After applying, a second `./setup.sh` run prints `0 changed`.
 
 ## Tests
 

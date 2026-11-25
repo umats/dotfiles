@@ -1015,7 +1015,12 @@ test_pi_prune_npm_skipped_for_tarball_entry() {
   set_pi_packages '["npm:foo-1.0.0.tgz"]'
   add_pi_npm_dep foo
   run_setup pi --check
+  assert_rc 0
   assert_out 'warning: pi npm pruning skipped'
+  run_setup pi
+  assert_rc 0
+  assert_out 'warning: pi npm pruning skipped'
+  [[ -d $HOME/.pi/agent/npm/node_modules/foo ]] || fail "foo removed"
 }
 
 test_pi_prune_git_skipped_for_unparsable_entry() {
