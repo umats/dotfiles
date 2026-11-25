@@ -14,6 +14,11 @@ plugins, marketplaces and MCP servers, and prunes what this repo doesn't declare
 plugins. bili (billion-context) is installed at its latest version and updates
 itself (`autoUpdate` in `claude/bili.json`).
 
+| Memory | Where |
+|--------|-------|
+| Claude | Basic Memory MCP server (`uv tool install --managed-python basic-memory`, self-updating), notes in `~/basic-memory` |
+| pi | `pi-memory`, `~/.pi/agent/memory` (not shared with Claude) |
+
 Telemetry is off: Claude via `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`
 and `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` in `claude/settings.json` `env`
 (`DISABLE_TELEMETRY` also turns off feature flags, so Remote Control may be
@@ -25,9 +30,9 @@ unavailable); pi via `enableInstallTelemetry`/`enableAnalytics: false` in
 Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
 
 1. **Prerequisites.** A NixOS host with the `roles/ai-cli` role from
-   `~/iac/nixos` (provides `claude`, `pi`, `npm`, `git`, `jq` and the LSP
+   `~/iac/nixos` (provides `claude`, `pi`, `npm`, `uv`, `git`, `jq` and the LSP
    servers the Claude LSP plugins use), switched. `~/.local/bin` must be on your
-   login `PATH` (bili and agent-memory are installed there); `setup.sh` warns if
+   login `PATH` (bili and basic-memory are installed there); `setup.sh` warns if
    it isn't.
 2. **Clone to `~/iac/dotfiles`.** `claude/settings.json` uses absolute
    `/home/tsubus/...` paths, so keep this location.
@@ -55,6 +60,8 @@ Do this once on each machine, as the user who runs pi/Claude (`tsubus`).
    `[a]dopt into repo / [r]estore link / [s]kip`. Adopt keeps the local version
    (commit it afterwards), restore keeps the repo version; either way the old
    file is backed up next to it as `*.bak-<timestamp>`.
+   The old `myagentmemory` npm global is not pruned by `setup.sh`; remove it by
+   hand: `npm rm -g --prefix ~/.local myagentmemory`.
    Removed items are saved, never deleted, in the `pruned:` dir it prints
    (`~/.local/state/dotfiles-setup/pruned-<timestamp>`). It holds a copy of
    `~/.claude.json` with tokens; delete it once you don't need it.

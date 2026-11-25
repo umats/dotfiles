@@ -76,7 +76,7 @@ Hidden entries (`.*`) in those dirs are ignored. If one of those container dirs 
 - Implement as `pi_prune` called after `link_pi`.
 
 ### Task 3: Real run
-- In a plain terminal with no Claude/pi session of tsubus open, on meiwa and nankatsu: `./setup.sh --check` (review the extras list with the user before applying), then `./setup.sh all`, then `--check` exit 0. Expected on nankatsu: `~/.mcp.json` moved, 12 npm packages uninstalled (dirs in the pruned dir), clone `git/github.com/DietrichGebert/<repo>` moved; pruned dir path printed for the user. Expected on meiwa: nothing.
+- In a plain terminal with no Claude/pi session of tsubus open, on meiwa and nankatsu: `./setup.sh --check` (review the extras list with the user before applying), then `./setup.sh all`, then `--check` exit 0. Expected on nankatsu: `~/.mcp.json` moved, 12 npm packages uninstalled (dirs in the pruned dir), clone `git/github.com/DietrichGebert/<repo>` moved; pruned dir path printed for the user. Expected on meiwa: nothing. The old user MCP `agentmemory` is pruned too (Basic Memory plan, Task 4); remove the `myagentmemory` npm global by hand (`npm rm -g --prefix ~/.local myagentmemory`). Also: confirm `~/.basic-memory/config.json` `auto_update` and that the tool venv still uses uv's managed Python after an upgrade; start two `basic-memory mcp` processes, write from both, search works with no "database is locked".
 
 ## Review notes
 - Round 2 P2 "refuse to run while Claude/pi sessions are open": not implemented as a guard. A session rewriting `~/.claude.json` can only re-add a removed MCP entry (no data loss; the next run removes it again), and pgrep-based detection would also match other users' or unrelated processes. Task 3 runs from a plain terminal instead.

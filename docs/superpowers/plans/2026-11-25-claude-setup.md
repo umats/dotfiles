@@ -198,19 +198,19 @@ Steps 1–4 are the user handoff (Global Constraints): the agent prints them as 
 - [ ] **Step 4:** `./setup.sh --check` → exit 0. `./setup.sh all` again → `0 changed`.
 - [ ] **Step 5:** `git diff claude/settings.json` shows only `extraKnownMarketplaces`, `enabledPlugins`, bili's managed block. Secret grep → no hits.
 - [ ] **Step 6: Scripted checks:**
-  - `claude mcp list`: rea, agentmemory (if registered), bili connected; context7 connector still present under bili (else install `context7@claude-plugins-official` and note it).
+  - `claude mcp list`: rea, basic-memory (was agentmemory), bili connected; context7 connector still present under bili (else install `context7@claude-plugins-official` and note it).
   - `claude plugin list --json` installed contains every id from Task 4.
   - `claude -p --output-format json 'Reply ok'` → `modelUsage` has `claude-opus-5-5`, and bili's log/`bili doctor` shows the request went through the proxy. `bili --version` reported.
   - (Moved to the handoff block, after Step 4: start one interactive `claude`, exit; then `git diff --stat claude/settings.json` and `./setup.sh --check`.) **Stop point:** if bili's SessionStart re-pin changed the file or broke the link here or in Step 7, stop and ask the user before continuing.
   - `claude -p 'List the names of your available skills, comma-separated, nothing else.'` contains `cobra-viper`, `go`, `brainstorming`, `ponytail`.
   - LSP: in a temp Go module with a type error, `claude -p 'Use the LSP to report diagnostics for main.go'` reports it; in an `.html` file with a CSS error inside `<style>` (`p { color: ; }`) the html-lsp reports it (the HTML server doesn't validate markup itself, so an unclosed tag shows nothing). `gopls` and `vscode-html-language-server` are on PATH on meiwa; if one is missing, run `claude` under `nix shell nixpkgs#gopls nixpkgs#vscode-langservers-extracted -c …`. Other servers: `command -v` report only.
 - [ ] **Step 7: pi through the bridge:** in a freshly started pi, one turn on `claude-bridge` with `CLAUDE_BRIDGE_DEBUG=1`; it answers; the CC child log shows bili's base URL, no rea/agentmemory/bili MCP (strict), whether plugin MCP servers (chrome-devtools) or LSP servers start, and which plugin hooks fired (superpowers/ponytail SessionStart). Then `git diff --stat claude/settings.json` (no new change) and `./setup.sh --check` exit 0, so pi turns don't break the link either. Report the hooks and plugin servers to the user; if they inject a second bootstrap into pi, ask how to handle it (not in scope to fix here).
-- [ ] **Step 8: Interactive checklist with the user:** `/agents` lists the 4 agents (explore as the dotfiles one); start 2 reviewers at once → `/tasks` shows both running, each with its model and effort; a tiny superpowers plan uses `worker` and `reviewer` without passed models; Orca hooks/statusline work in an Orca pane; ponytail band doesn't replace Orca's statusline; agentmemory sees today's daily log.
+- [ ] **Step 8: Interactive checklist with the user:** `/agents` lists the 4 agents (explore as the dotfiles one); start 2 reviewers at once → `/tasks` shows both running, each with its model and effort; a tiny superpowers plan uses `worker` and `reviewer` without passed models; Orca hooks/statusline work in an Orca pane; ponytail band doesn't replace Orca's statusline; (superseded 2026-11-25: Basic Memory replaced agentmemory; see `2026-11-25-basic-memory.md`) Basic Memory writes and finds a note.
 - [ ] **Step 9:** Final report includes the rollback recipe:
   ```
   bili plugin remove claude
   claude plugin uninstall <each id>; claude plugin marketplace remove claude-plugins-official ponytail dotfiles
-  claude mcp remove --scope user rea; claude mcp remove --scope user agentmemory
+  claude mcp remove --scope user rea; claude mcp remove --scope user basic-memory
   rm ~/.claude/settings.json ~/.claude/agents ~/.claude/CLAUDE.md ~/.config/billion-context/billion-context.json
   cp -a <snapshot>/settings.json ~/.claude/settings.json     # or: cp <snapshot>/.claude.json ~/.claude.json (Claude closed; discards all Claude state changes since the snapshot)
   git -C ~/iac/dotfiles checkout claude/settings.json      # uninstalls above write through the link into the repo

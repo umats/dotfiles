@@ -14,7 +14,7 @@ tools' configs from the repo into a user's home, so a new machine is one command
 - `setup.sh [pi|claude|all] [--check]` that links pi's and Claude's configs into `$HOME`.
 - Subagents and models that match the user's workflow:
   brainstorm/design → plan → dual blind plan review → implement → dual blind diff review.
-- Same rules (AGENTS.md) and same memory (`~/.pi/agent/memory`) for pi and Claude.
+- Same rules (AGENTS.md) for pi and Claude. Memory is separate (user, 2026-11-25): pi keeps `pi-memory` (`~/.pi/agent/memory`), Claude uses Basic Memory (`~/basic-memory`).
 - The user's own pi extensions served as Claude plugins where possible.
 
 ## Non-goals
@@ -146,10 +146,13 @@ Registered by `setup.sh` with `claude mcp add-json --scope user <name> '<json>'`
 already present with the same config:
 
 - **rea**: `npx -y rea-agents@6.7.0 mcp`, env `REA_JADX_MCP_JAR` (same as `pi/mcp.json`).
-- **agentmemory**: `agent-memory serve --mcp` (npm `myagentmemory`), env
-  `AGENT_MEMORY_DIR=~/.pi/agent/memory`, so Claude reads and writes pi-memory's files.
-  Format compatibility (MEMORY.md, SCRATCHPAD.md checklist syntax, `daily/YYYY-MM-DD.md`) is
-  **unverified** and must be tested on a copy of the memory dir before pointing it at the real one.
+- **basic-memory**: `basic-memory mcp` (Basic Memory, basicmachines-co/basic-memory, AGPL-3.0,
+  stdio, no daemon), env `BASIC_MEMORY_NO_PROMOS=1` (turns off promos and anonymous telemetry).
+  Installed by `setup.sh` with `uv tool install --managed-python basic-memory` when missing
+  (the nix Python fails on greenlet's `libstdc++`; uv's managed Python works via nix-ld); it
+  upgrades itself (`auto_update` in `~/.basic-memory/config.json`). Notes live in `~/basic-memory`.
+  It replaces myagentmemory, which shared pi-memory's files; the old files are not imported.
+  See `docs/superpowers/plans/2026-11-25-basic-memory.md`.
 
 ## Context management: bili (billion-context)
 
@@ -191,7 +194,7 @@ from its own path).
 - A small superpowers plan actually uses `worker` and `reviewer` without passed models.
 - Haiku accepts `effort: low` (drop the field if Claude ignores it).
 - LSP diagnostics appear for a Go file and for a CSS/JS error inside an HTML file (the HTML server doesn't validate markup).
-- agentmemory reads today's daily log; Orca hooks and statusline still work; ponytail's band
+- Basic Memory writes and finds a note; Orca hooks and statusline still work; ponytail's band
   doesn't replace Orca's statusline.
 - `setup.sh --check` is clean; a second `setup.sh` run changes nothing.
 
@@ -202,8 +205,8 @@ from its own path).
   bili's `ANTHROPIC_BASE_URL` would break Claude where bili isn't set up, so `setup.sh claude`
   installs bili before it links anything (a failed install leaves `$HOME` unchanged). The file has no secrets or tokens
   (checked: only `/home/tsubus` paths).
-- **agentmemory incompatible:** if the test on a copy fails, it isn't registered and I report back
-  instead of working around it.
+- **Memory server:** agentmemory (myagentmemory) was replaced by Basic Memory on 2026-11-25
+  (see the Basic Memory plan); Claude and pi no longer share memory.
 - **bili vs the symlink:** `setup.sh` links `settings.json`, then runs `bili plugin install
   claude`, which writes through the link. If it replaced the link instead, the script shows the
   diff, adopts the installer's file into the repo, and relinks.

@@ -83,7 +83,6 @@ prefix="$4"; pkg="${5%@*}"
 mkdir -p "$prefix/bin"
 case "$pkg" in
   billion-context) cp "$STUB_TEMPLATES/bili" "$prefix/bin/bili" ;;
-  myagentmemory) cp "$STUB_TEMPLATES/agent-memory" "$prefix/bin/agent-memory" ;;
 esac
 exit 0
 EOF
@@ -104,9 +103,16 @@ jq '.mcpServers.bili={command:"bili"}' "$CJ" >"$tmp" && cat "$tmp" >"$CJ"; rm -f
 exit 0
 EOF
 
-  cat >"$templates/agent-memory" <<'EOF'
+  # uv is a stub in $STUB only (never in TOOL_NAMES: that would link the real uv).
+  cat >"$stub/uv" <<'EOF'
 #!/usr/bin/env bash
-echo "agent-memory $*" >>"$HOME/calls.log"
+echo "uv $*" >>"$HOME/calls.log"
+[[ ${STUB_UV_FAIL:-} == 1 ]] && { echo "uv: simulated failure" >&2; exit 1; }
+if [[ "$*" == "tool install --managed-python basic-memory" ]]; then
+  mkdir -p "$HOME/.local/bin"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$HOME/.local/bin/basic-memory"
+  chmod +x "$HOME/.local/bin/basic-memory"
+fi
 exit 0
 EOF
   chmod +x "$stub"/* "$templates"/*
@@ -131,7 +137,7 @@ new_env() {
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home"
   mkdir -p "$HOME"
-  unset STUB_NPM_FAIL STUB_BILI_RENAME STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
+  unset STUB_NPM_FAIL STUB_UV_FAIL STUB_BILI_RENAME STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
   export STUB_FIXTURES="$HERE/fixtures" STUB_TEMPLATES="$T/templates"
   STUB="$T/stub"
   write_stubs "$STUB" "$STUB_TEMPLATES"
@@ -148,7 +154,7 @@ new_env() {
   echo '{"packages":[]}' >"$REPOX/pi/settings.json"
   echo '{}' >"$REPOX/claude/settings.json"
   echo '{}' >"$REPOX/claude/bili.json"
-  echo '{"rea":{"command":"~/bin/rea"}}' >"$REPOX/claude/mcp.json"
+  echo '{"rea":{"command":"~/bin/rea"},"basic-memory":{"command":"basic-memory","args":["mcp"]}}' >"$REPOX/claude/mcp.json"
   echo "agent" >"$REPOX/claude/agents/a.md"
   git -C "$REPOX" -c init.defaultBranch=main init -q
   git -C "$REPOX" add -A
@@ -238,7 +244,7 @@ test_second_run_is_noop() {
   run_setup all
   assert_rc 0
   ! grep -Eq ' (install|add|add-json|remove|uninstall)( |$)' "$HOME/calls.log" || fail "second run changed things: $(cat "$HOME/calls.log")"
-  ! grep -Eq '^(bili|npm) ' "$HOME/calls.log" || fail "second run called bili/npm"
+  ! grep -Eq '^(bili|npm|uv) ' "$HOME/calls.log" || fail "second run called bili/npm/uv"
   compgen -G "$HOME/.claude/*.bak-*" >/dev/null && fail "backup created"
   assert_out '0 changed'
 }
@@ -423,8 +429,85 @@ test_pi_only_touches_pi() {
   run_setup pi
   assert_rc 0
   [[ ! -e $HOME/.claude && ! -e $HOME/.config && ! -e $HOME/.claude.json ]] || fail "claude files created"
-  [[ ! -f $HOME/calls.log ]] || ! grep -Eq '^(claude|bili|npm) ' "$HOME/calls.log" || fail "claude tools called"
+  [[ ! -f $HOME/calls.log ]] || ! grep -Eq '^(claude|bili|npm|uv) ' "$HOME/calls.log" || fail "claude tools called"
   assert_link_to "$HOME/.pi/agent/settings.json" "$REPOX/pi/settings.json"
+}
+
+test_basic_memory_installed_once() {
+  new_env
+  run_setup all
+  assert_rc 0
+  assert_out 'basic-memory: installed'
+  [[ "$(grep -Fxc 'uv tool install --managed-python basic-memory' "$HOME/calls.log")" == 1 ]] || fail "uv install not called exactly once: $(cat "$HOME/calls.log")"
+  [[ -x $HOME/.local/bin/basic-memory ]] || fail "basic-memory not installed"
+  [[ "$(jq -c '.mcpServers["basic-memory"]' "$HOME/.claude.json")" == '{"command":"basic-memory","args":["mcp"]}' ]] || fail "basic-memory not registered: $(jq -c .mcpServers "$HOME/.claude.json")"
+  : >"$HOME/calls.log"
+  run_setup all
+  assert_rc 0
+  ! grep -q '^uv ' "$HOME/calls.log" || fail "second run called uv"
+}
+
+test_check_works_without_uv() {
+  new_env
+  run_setup all
+  assert_rc 0
+  rm "$STUB/uv"
+  run_setup all --check
+  assert_rc 0
+}
+
+test_apply_without_uv_fails_early() {
+  new_env
+  rm "$STUB/uv"
+  run_setup all
+  assert_rc 1
+  assert_out uv
+  [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+  [[ ! -e $HOME/.claude.json ]] || fail "claude config changed"
+}
+
+test_basic_memory_install_failure_changes_nothing_later() {
+  new_env
+  export STUB_UV_FAIL=1
+  run_setup all
+  assert_rc 1
+  assert_out 'uv tool install of basic-memory failed'
+  [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+  [[ ! -e $HOME/.claude.json ]] || fail "claude config changed"
+}
+
+test_basic_memory_not_on_path_after_install_dies() {
+  new_env
+  cat >"$STUB/uv" <<'EOF'
+#!/usr/bin/env bash
+echo "uv $*" >>"$HOME/calls.log"
+exit 0
+EOF
+  run_setup all
+  assert_rc 1
+  assert_out 'basic-memory not on PATH after install'
+  [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+}
+
+test_check_reports_missing_basic_memory() {
+  new_env
+  run_setup all
+  assert_rc 0
+  rm "$HOME/.local/bin/basic-memory"
+  run_setup all --check
+  assert_rc 2
+  assert_out 'basic-memory: not installed'
+}
+
+test_prune_agentmemory_mcp() {
+  new_env
+  run_setup all
+  assert_rc 0
+  jq '.mcpServers.agentmemory={command:"agent-memory"}' "$HOME/.claude.json" >"$T/cj" && cat "$T/cj" >"$HOME/.claude.json"
+  run_setup all
+  assert_rc 0
+  grep -Fxq 'claude mcp remove --scope user agentmemory' "$HOME/calls.log" || fail "agentmemory not removed"
+  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,bili,rea ]] || fail "wrong servers left"
 }
 
 # --- prune tests ------------------------------------------------------------
@@ -707,7 +790,7 @@ test_prune_user_mcp() {
   run_setup all
   assert_rc 0
   grep -Fxq 'claude mcp remove --scope user code-review-graph' "$HOME/calls.log" || fail "not removed"
-  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == bili,rea ]] || fail "wrong servers left: $(jq -c .mcpServers "$HOME/.claude.json")"
+  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,bili,rea ]] || fail "wrong servers left: $(jq -c .mcpServers "$HOME/.claude.json")"
   run_setup all --check
   assert_rc 0
 }

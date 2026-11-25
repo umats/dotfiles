@@ -11,15 +11,14 @@
       "REA_JADX_MCP_JAR": "/home/tsubus/.local/share/jadx-headless-mcp/0.7.1/jadx-headless-mcp-0.7.1-all.jar"
     }
   },
-  "agentmemory": {
+  "basic-memory": {
     "type": "stdio",
-    "command": "agent-memory",
+    "command": "basic-memory",
     "args": [
-      "serve",
-      "--mcp"
+      "mcp"
     ],
     "env": {
-      "AGENT_MEMORY_DIR": "~/.pi/agent/memory"
+      "BASIC_MEMORY_NO_PROMOS": "1"
     }
   }
 }

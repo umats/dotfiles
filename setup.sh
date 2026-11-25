@@ -15,7 +15,6 @@ set -euo pipefail
 REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
 BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in claude/bili.json)
-AGENTMEMORY_PACKAGE="myagentmemory@0.6.1"
 MARKETPLACES=(
   "claude-plugins-official|anthropics/claude-plugins-official"
   "ponytail|DietrichGebert/ponytail"
@@ -47,7 +46,7 @@ done
 
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
-  *) echo "PATH: $HOME/.local/bin is not on your login PATH; add it so bili and agent-memory are found" ;;
+  *) echo "PATH: $HOME/.local/bin is not on your login PATH; add it so bili and basic-memory are found" ;;
 esac
 PATH="$HOME/.local/bin:$PATH"
 
@@ -88,6 +87,7 @@ die() {
 required=(jq readlink find)
 ((do_pi && !check)) && required+=(npm)
 ((do_claude)) && required+=(claude npm git)
+((do_claude && !check)) && required+=(uv)
 for tool in "${required[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
 done
@@ -331,6 +331,14 @@ claude_extras() {
   else
     bili plugin install claude </dev/null
     extra_done "bili" "installed claude integration"
+  fi
+
+  if jq -e 'has("basic-memory")' "$REPO/claude/mcp.json" >/dev/null 2>&1; then
+    if command -v basic-memory >/dev/null 2>&1; then
+      extra_ok "basic-memory"
+    elif ((check)); then
+      extra_problem "basic-memory" "not installed (run setup.sh claude)"
+    fi
   fi
 
   mcp_all="$(expanded_mcp)"
@@ -797,10 +805,11 @@ install_tools() {
     changed=$((changed + 1))
     echo "bili: installed $BILI_PACKAGE"
   fi
-  if jq -e 'has("agentmemory")' "$REPO/claude/mcp.json" >/dev/null 2>&1 && ! command -v agent-memory >/dev/null 2>&1; then
-    npm install -g --prefix "$HOME/.local" "$AGENTMEMORY_PACKAGE" || die "npm install of $AGENTMEMORY_PACKAGE failed"
+  if jq -e 'has("basic-memory")' "$REPO/claude/mcp.json" >/dev/null 2>&1 && ! command -v basic-memory >/dev/null 2>&1; then
+    uv tool install --managed-python basic-memory </dev/null || die "uv tool install of basic-memory failed"
     changed=$((changed + 1))
-    echo "agent-memory: installed $AGENTMEMORY_PACKAGE"
+    echo "basic-memory: installed"
+    command -v basic-memory >/dev/null 2>&1 || die "basic-memory not on PATH after install (see uv tool dir --bin)"
   fi
 }
 
