@@ -68,8 +68,8 @@ EOF
 echo "npm $*" >>"$HOME/calls.log"
 [[ ${STUB_NPM_FAIL:-} == 1 ]] && { echo "npm: simulated failure" >&2; exit 1; }
 if [[ $1 == uninstall ]]; then
-  # npm uninstall --prefix DIR PKG...
-  dir="$3"; shift 3
+  # npm uninstall --legacy-peer-deps --prefix DIR PKG...
+  dir="$4"; shift 4
   for pkg in "$@"; do
     tmp=$(mktemp)
     jq --arg p "$pkg" 'del(.dependencies[$p])' "$dir/package.json" >"$tmp" && cat "$tmp" >"$dir/package.json"
@@ -918,7 +918,7 @@ test_pi_prune_npm_packages() {
   assert_no_pruned
   run_setup pi
   assert_rc 0
-  grep -Fxq "npm uninstall --prefix $HOME/.pi/agent/npm @s/p extra nodir" "$HOME/calls.log" || fail "wrong uninstall call: $(cat "$HOME/calls.log")"
+  grep -Fxq "npm uninstall --legacy-peer-deps --prefix $HOME/.pi/agent/npm @s/p extra nodir" "$HOME/calls.log" || fail "wrong uninstall call: $(cat "$HOME/calls.log")"
   find_pruned
   [[ "$(cat "$PRUNED/.pi/agent/npm/node_modules/extra/index.js")" == "code extra" ]] || fail "extra not copied"
   [[ "$(cat "$PRUNED/.pi/agent/npm/node_modules/@s/p/index.js")" == "code @s/p" ]] || fail "scoped package not copied"

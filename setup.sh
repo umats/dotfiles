@@ -714,7 +714,8 @@ prune_pi_npm() {
       || die "$dir/$f: could not copy to $pruned_dir, nothing removed"
   done
   for name in "${extras[@]}"; do copy_dir_to_pruned "$dir/node_modules/$name"; done
-  if ! (cd / && npm uninstall --prefix "$dir" "${extras[@]}" </dev/null); then
+  # --legacy-peer-deps: old pi packages with conflicting peers made npm's resolver loop forever
+  if ! (cd / && npm uninstall --legacy-peer-deps --prefix "$dir" "${extras[@]}" </dev/null); then
     echo "warning: pi npm uninstall failed"
   fi
   for name in "${extras[@]}"; do
