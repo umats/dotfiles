@@ -666,7 +666,9 @@ parse_pi_packages() {
   jq -e '(.packages // []) | type == "array"' "$REPO/pi/settings.json" >/dev/null 2>&1 \
     || die "$REPO/pi/settings.json: cannot read .packages"
   while IFS= read -r source; do
-    if [[ $source =~ ^npm:((@[^/@:]+/)?[^/@:]+)(@[^/:]+)?$ ]]; then
+    if [[ $source =~ \.(tgz|tar\.gz)$ ]]; then
+      pi_npm_ok=0 # a tarball's package name isn't in its file name
+    elif [[ $source =~ ^npm:((@[^/@:]+/)?[^/@:]+)(@[^/:]+)?$ ]]; then
       pi_npm_declared+="${BASH_REMATCH[1]}"$'\n'
     elif [[ $source == npm:* ]]; then
       pi_npm_ok=0
@@ -737,7 +739,8 @@ prune_pi_git() {
     keep=0
     while IFS= read -r declared; do
       [[ -n $declared ]] || continue
-      [[ $declared == "$rel" || $declared == "$rel"/* ]] && keep=1
+      # keep the declared clone, its parents, and anything inside it (e.g. a clone missing its own .git)
+      [[ $declared == "$rel" || $declared == "$rel"/* || $rel == "$declared"/* ]] && keep=1
     done <<<"$pi_git_declared"
     ((keep)) && continue
     if ((check)); then

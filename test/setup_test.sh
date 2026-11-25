@@ -999,6 +999,25 @@ test_pi_prune_git_clones() {
   assert_rc 0
 }
 
+test_pi_prune_git_keeps_repo_inside_declared_dir_without_git() {
+  settle
+  set_pi_packages '["git:github.com/obra/superpowers"]'
+  mkdir -p "$HOME/.pi/agent/git/github.com/obra/superpowers/sub/.git"
+  run_setup pi --check
+  assert_rc 0
+  run_setup pi
+  assert_rc 0
+  [[ -d $HOME/.pi/agent/git/github.com/obra/superpowers/sub/.git ]] || fail "repo inside declared dir moved"
+}
+
+test_pi_prune_npm_skipped_for_tarball_entry() {
+  settle
+  set_pi_packages '["npm:foo-1.0.0.tgz"]'
+  add_pi_npm_dep foo
+  run_setup pi --check
+  assert_out 'warning: pi npm pruning skipped'
+}
+
 test_pi_prune_git_skipped_for_unparsable_entry() {
   settle
   set_pi_packages '["https://example.com/u/r"]'

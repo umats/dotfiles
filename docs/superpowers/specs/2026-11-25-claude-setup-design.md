@@ -179,13 +179,13 @@ from its own path).
   The existing `~/.pi/agent/agents → pi/agents` link is dangling (dir removed in 3d797e0);
   setup.sh doesn't create it and `--check` reports it.
 - **claude**: links the files in "Layout", registers MCP servers, adds marketplaces, installs
-  plugins, installs and sets up bili.
+  plugins, installs and sets up bili, installs Basic Memory (`uv tool install --managed-python`).
 - A real file or dir in the way is moved to `<path>.bak-<timestamp>` first; never deleted.
 - Idempotent: a second run changes nothing that is already in place.
 - `--check`: changes nothing by default; lists missing links, links pointing elsewhere, dangling
   links, and links replaced by plain files. For a replaced file it shows the diff and asks whether
   to copy the plain file's content into the repo, restore the link, or skip.
-- Needs `claude`, `npm`, `jq`; fails with a clear message if one is missing.
+- Needs `claude`, `npm`, `git`, `jq`, `find` (and `uv` when applying); fails with a clear message if one is missing.
 
 ## Verification after setup
 
