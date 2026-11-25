@@ -1,0 +1,17 @@
+{
+  "name": "dotfiles",
+  "owner": { "name": "tsubus" },
+  "description": "Local plugins versioned in the dotfiles repo",
+  "plugins": [
+    {
+      "name": "html-lsp",
+      "source": "./plugins/html-lsp",
+      "description": "HTML language server"
+    },
+    {
+      "name": "tsubus-agent-skills",
+      "source": { "source": "npm", "package": "tsubus-agent-skills" },
+      "description": "tsubus agent skills (Go, Cobra/Viper, Wails, …)"
+    }
+  ]
+}
