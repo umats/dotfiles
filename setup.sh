@@ -17,6 +17,7 @@ REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
 BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in claude/bili.json)
 # bili's native proxy port per user (two users on one host can't share one); others use claude/bili.json's.
+# The NixOS bili-proxy user service reads this port from the bili config.
 declare -A BILI_PORTS=([umats]=18791)
 MARKETPLACES=(
   "claude-plugins-official|anthropics/claude-plugins-official"
@@ -419,12 +420,30 @@ bili_port="$(jq -r '.claude.nativePort // 18790' "$REPO/claude/bili.json")" || d
 user="$(id -un)"
 [[ -n ${BILI_PORTS[$user]:-} ]] && bili_port="${BILI_PORTS[$user]}"
 
+# Starts the externally managed bili-proxy user unit; restarts it if CHANGED=1 (it must re-read the config).
+bili_service() {
+  local changed="$1" verb=start
+  command -v systemctl >/dev/null 2>&1 || return 0
+  if ! systemctl --user cat bili-proxy.service >/dev/null 2>&1; then
+    ((changed)) && echo "bili-proxy: no user unit or no user bus; start it with systemctl --user start bili-proxy"
+    return 0
+  fi
+  ((changed)) && verb=restart
+  if systemctl --user "$verb" bili-proxy.service; then
+    ((changed)) && echo "bili-proxy: restarted (in-flight requests were dropped)"
+  else
+    echo "bili-proxy: $verb failed (systemctl --user status bili-proxy)"
+  fi
+  return 0
+}
+
 # The bili config is the repo's with this user's port.
 bili_file() {
   local dest="$bili_config" src="$REPO/claude/bili.json" desired bak="" note=""
   desired="$(jq --argjson p "$bili_port" '.claude.nativePort = $p' "$src")" || die "$src: invalid JSON"
   if [[ -f $dest && ! -L $dest ]] && jq -e --argjson d "$desired" '. == $d' "$dest" >/dev/null 2>&1; then
     extra_ok "$dest"
+    ((check)) || bili_service 0
     return
   fi
   if [[ -e $dest && ! -L $dest ]]; then
@@ -447,6 +466,7 @@ bili_file() {
   fi
   write_file "$dest" "$desired"
   extra_done "$dest" "${note}written from $src (port $bili_port)"
+  bili_service 1
 }
 
 # --- claude extras -------------------------------------------------------------

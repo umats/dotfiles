@@ -131,6 +131,12 @@ if [[ "$*" == "tool install --managed-python basic-memory" ]]; then
 fi
 exit 0
 EOF
+  cat >"$stub/systemctl" <<'EOF2'
+#!/usr/bin/env bash
+echo "systemctl $*" >>"$HOME/calls.log"
+[[ $2 == cat && ${STUB_BILI_UNIT:-} != 1 ]] && exit 1
+exit 0
+EOF2
   chmod +x "$stub"/* "$templates"/*
 }
 
@@ -153,7 +159,7 @@ new_env() {
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home"
   mkdir -p "$HOME"
-  unset STUB_NPM_FAIL STUB_UV_FAIL STUB_USER STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
+  unset STUB_BILI_UNIT STUB_NPM_FAIL STUB_UV_FAIL STUB_USER STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
   export STUB_FIXTURES="$HERE/fixtures" STUB_TEMPLATES="$T/templates"
   STUB="$T/stub"
   write_stubs "$STUB" "$STUB_TEMPLATES"
@@ -1203,6 +1209,26 @@ test_pi_prune_skipped_when_settings_was_plain_file() {
   run_setup pi
   assert_rc 0
   grep -q '^npm uninstall' "$HOME/calls.log" || fail "second run did not prune"
+}
+
+test_bili_proxy_service() {
+  jq -e '.native.attachExternal == true' "$SOURCE_REPO/claude/bili.json" >/dev/null || fail "repo bili.json lacks native.attachExternal"
+  new_env
+  export STUB_BILI_UNIT=1
+  run_setup claude
+  assert_rc 0
+  grep -Fxq 'systemctl --user restart bili-proxy.service' "$HOME/calls.log" || fail "no restart: $(cat "$HOME/calls.log")"
+  assert_out 'bili-proxy: restarted'
+  : >"$HOME/calls.log"
+  run_setup claude
+  assert_rc 0
+  grep -Fxq 'systemctl --user start bili-proxy.service' "$HOME/calls.log" || fail "no start: $(cat "$HOME/calls.log")"
+  ! grep -q 'systemctl --user restart' "$HOME/calls.log" || fail "second run restarted"
+  new_env
+  run_setup claude
+  assert_rc 0
+  ! grep -Eq 'systemctl --user (restart|start)' "$HOME/calls.log" || fail "started without unit"
+  assert_out 'bili-proxy: no user unit'
 }
 
 # --- runner -----------------------------------------------------------------
