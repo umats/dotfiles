@@ -429,7 +429,8 @@ bili_service() {
     return 0
   fi
   ((changed)) && verb=restart
-  if systemctl --user "$verb" bili-proxy.service; then
+  # is-active: a failed unit condition still makes start/restart exit 0.
+  if systemctl --user "$verb" bili-proxy.service && systemctl --user is-active -q bili-proxy.service; then
     ((changed)) && echo "bili-proxy: restarted (in-flight requests were dropped)"
   else
     echo "bili-proxy: $verb failed (systemctl --user status bili-proxy)"

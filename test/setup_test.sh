@@ -135,6 +135,7 @@ EOF
 #!/usr/bin/env bash
 echo "systemctl $*" >>"$HOME/calls.log"
 [[ $2 == cat && ${STUB_BILI_UNIT:-} != 1 ]] && exit 1
+[[ $2 == is-active && ${STUB_BILI_INACTIVE:-} == 1 ]] && exit 3
 exit 0
 EOF2
   chmod +x "$stub"/* "$templates"/*
@@ -159,7 +160,7 @@ new_env() {
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home"
   mkdir -p "$HOME"
-  unset STUB_BILI_UNIT STUB_NPM_FAIL STUB_UV_FAIL STUB_USER STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
+  unset STUB_BILI_UNIT STUB_BILI_INACTIVE STUB_NPM_FAIL STUB_UV_FAIL STUB_USER STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
   export STUB_FIXTURES="$HERE/fixtures" STUB_TEMPLATES="$T/templates"
   STUB="$T/stub"
   write_stubs "$STUB" "$STUB_TEMPLATES"
@@ -1229,6 +1230,11 @@ test_bili_proxy_service() {
   assert_rc 0
   ! grep -Eq 'systemctl --user (restart|start)' "$HOME/calls.log" || fail "started without unit"
   assert_out 'bili-proxy: no user unit'
+  new_env
+  export STUB_BILI_UNIT=1 STUB_BILI_INACTIVE=1
+  run_setup claude
+  assert_rc 0
+  assert_out 'bili-proxy: restart failed'
 }
 
 # --- runner -----------------------------------------------------------------
