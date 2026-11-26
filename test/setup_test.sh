@@ -1218,6 +1218,7 @@ test_bili_proxy_service() {
   export STUB_BILI_UNIT=1
   run_setup claude
   assert_rc 0
+  grep -Fxq 'systemctl --user cat --no-pager bili-proxy.service' "$HOME/calls.log" || fail "cat without --no-pager"
   grep -Fxq 'systemctl --user restart bili-proxy.service' "$HOME/calls.log" || fail "no restart: $(cat "$HOME/calls.log")"
   assert_out 'bili-proxy: restarted'
   : >"$HOME/calls.log"

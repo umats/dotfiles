@@ -421,10 +421,11 @@ user="$(id -un)"
 [[ -n ${BILI_PORTS[$user]:-} ]] && bili_port="${BILI_PORTS[$user]}"
 
 # Starts the externally managed bili-proxy user unit; restarts it if CHANGED=1 (it must re-read the config).
+# --no-pager: without it systemd 260 here spawns a missing pager and exits 141 (SIGPIPE).
 bili_service() {
   local changed="$1" verb=start
   command -v systemctl >/dev/null 2>&1 || return 0
-  if ! systemctl --user cat bili-proxy.service >/dev/null 2>&1; then
+  if ! systemctl --user cat --no-pager bili-proxy.service >/dev/null 2>&1; then
     ((changed)) && echo "bili-proxy: no user unit or no user bus; start it with systemctl --user start bili-proxy"
     return 0
   fi

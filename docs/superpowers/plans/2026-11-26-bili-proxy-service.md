@@ -76,7 +76,7 @@
 - Modify: `~/iac/dotfiles/setup.sh`:
   - New function `bili_service CHANGED` (1 if `bili_file` wrote the config, otherwise 0), called in non-check mode: `bili_service 0` just before the early `return` on the unchanged path (`extra_ok`), and `bili_service 1` after `write_file`.
   - If `command -v systemctl` fails, do nothing.
-  - If `systemctl --user cat bili-proxy.service >/dev/null 2>&1` fails: print `bili-proxy: no user unit or no user bus; start it with systemctl --user start bili-proxy`, but only when CHANGED=1. Otherwise stay quiet.
+  - If `systemctl --user cat --no-pager bili-proxy.service >/dev/null 2>&1` fails: print `bili-proxy: no user unit or no user bus; start it with systemctl --user start bili-proxy`, but only when CHANGED=1. Otherwise stay quiet.
   - Otherwise run `systemctl --user restart` (CHANGED=1) or `systemctl --user start` (CHANGED=0) on `bili-proxy.service`. On failure print `bili-proxy: <verb> failed (systemctl --user status bili-proxy)`. Restart prints `bili-proxy: restarted (in-flight requests were dropped)`.
   - One comment line near `BILI_PORTS`: the NixOS `bili-proxy` user service reads this port from the bili config.
 - Test: `~/iac/dotfiles/test/setup_test.sh`
