@@ -587,7 +587,9 @@ claude_extras() {
     elif ((check)); then
       extra_problem "plugin $id" "not installed"
     else
-      claude plugin install --scope user "$id" </dev/null
+      # npm-sourced plugins are fetched with `npm pack <registry tarball url>`, which npm's
+      # allow-remote=none|root (set on some hosts) refuses with EALLOWREMOTE.
+      npm_config_allow_remote=all claude plugin install --scope user "$id" </dev/null
       extra_done "plugin $id" "installed"
     fi
   done
