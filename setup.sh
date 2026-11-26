@@ -18,7 +18,8 @@ REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in claude/bili.json)
 # bili's native proxy port per user (two users on one host can't share one); others use claude/bili.json's.
 # The NixOS bili-proxy user service reads this port from the bili config.
-declare -A BILI_PORTS=([umats]=18791)
+# tsubu: Windows; 18790 there is the NixOS WSL distro's bili-proxy, forwarded to Windows localhost.
+declare -A BILI_PORTS=([umats]=18791 [tsubu]=18792)
 MARKETPLACES=(
   "claude-plugins-official|anthropics/claude-plugins-official"
   "ponytail|DietrichGebert/ponytail"
@@ -47,6 +48,15 @@ for arg in "$@"; do
     *) echo "usage: setup.sh [pi|claude|all] [--check]" >&2; exit 1 ;;
   esac
 done
+
+# Windows (Git Bash): see "Windows" in README.md.
+windows=0
+case "${OSTYPE:-}" in msys* | cygwin*) windows=1 ;; esac
+npm_prefix="$HOME/.local"
+if ((windows)); then
+  export MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" # ln -s fails instead of silently copying
+  npm_prefix="$HOME/.local/bin"                          # npm on Windows puts bins in the prefix itself, not in bin/
+fi
 
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
@@ -95,6 +105,23 @@ required=(jq readlink find)
 for tool in "${required[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
 done
+# jq.exe ends lines with CRLF unless told otherwise. Defined after the check, which would find the function.
+((windows)) && jq() { command jq -b "$@"; }
+
+# Succeeds if this user can create native symlinks (Windows: Developer Mode or admin).
+symlinks_ok() {
+  local dir rc=0
+  dir="$(mktemp -d)" || return 1
+  touch "$dir/target" && ln -s "$dir/target" "$dir/link" 2>/dev/null && [[ -L $dir/link ]] || rc=1
+  rm -rf "$dir"
+  return "$rc"
+}
+if ((windows)) && ! symlinks_ok; then
+  msg="cannot create symlinks: turn on Developer Mode (Settings > System > Advanced > For developers), then rerun"
+  ((check)) || die "$msg"
+  echo "symlinks: $msg"
+  problems=$((problems + 1))
+fi
 
 # --- links ---------------------------------------------------------------------
 
@@ -480,10 +507,14 @@ bili_ready() {
     && jq -e --arg p "http://127.0.0.1:$bili_port" '.mcpServers.bili.env.BILI_MCP_PROXY == $p' "$claude_json" >/dev/null 2>&1
 }
 
-# mcp.json with leading "~/" in string values expanded to $HOME/.
+# mcp.json with leading "~/" in string values expanded to $HOME/. On Windows, npx
+# servers run through "cmd /c" (npx is a .cmd script that claude can't spawn directly).
 expanded_mcp() {
-  jq -c --arg home "$HOME" \
-    'walk(if type == "string" and startswith("~/") then $home + "/" + .[2:] else . end)' \
+  jq -c --arg home "$HOME" --argjson win "$windows" '
+    walk(if type == "string" and startswith("~/") then $home + "/" + .[2:] else . end)
+    | if $win == 1 then
+        map_values(if .command == "npx" then .args = ["/c", "npx"] + (.args // []) | .command = "cmd" else . end)
+      else . end' \
     "$REPO/claude/mcp.json"
 }
 
@@ -605,7 +636,8 @@ ensure_pruned_dir() {
   stamp="$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$base" || die "$base: cannot create the dir for removed files"
   candidate="$base/pruned-$stamp"
-  until mkdir -m 700 "$candidate" 2>/dev/null; do
+  # umask, not mkdir -m: Git Bash creates the dir but then fails setting the mode.
+  until (umask 077 && mkdir "$candidate") 2>/dev/null; do
     [[ -e $candidate || -L $candidate ]] || die "$candidate: cannot create the dir for removed files"
     candidate="$base/pruned-$stamp-$n"
     n=$((n + 1))
@@ -986,7 +1018,7 @@ pi_prune() {
 
 install_tools() {
   if ! command -v bili >/dev/null 2>&1; then
-    npm install -g --prefix "$HOME/.local" "$BILI_PACKAGE" || die "npm install of $BILI_PACKAGE failed"
+    npm install -g --prefix "$npm_prefix" "$BILI_PACKAGE" || die "npm install of $BILI_PACKAGE failed"
     changed=$((changed + 1))
     echo "bili: installed $BILI_PACKAGE"
   fi

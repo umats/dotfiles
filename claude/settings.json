@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$HOME/.claude/hooks/herdr-agent-state.sh\" session",
+            "command": "case \"${OSTYPE-}\" in msys*|cygwin*) powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$HOME/.claude/hooks/herdr-agent-state.ps1\" session ;; *) bash \"$HOME/.claude/hooks/herdr-agent-state.sh\" session ;; esac",
             "timeout": 10
           }
         ]

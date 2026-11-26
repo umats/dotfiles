@@ -16,7 +16,7 @@ plugins, marketplaces and MCP servers, and prunes what this repo doesn't declare
 
 bili's proxy port is `claude.nativePort` in `claude/bili.json` (18790). Users
 sharing a host need different ports: `BILI_PORTS` at the top of `setup.sh`
-sets them (`umats` → 18791).
+sets them (`umats` → 18791, `tsubu` on Windows → 18792).
 
 `claude/mcp.json` lists the MCP servers, `setup.sh` (top) the marketplaces and
 plugins. bili (billion-context) is installed at its latest version and updates
@@ -90,6 +90,31 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
    (A checkout set up before settings were copies has bili's edits in
    `claude/settings.json`: run `git checkout claude/settings.json claude/bili.json`
    after the apply.)
+
+## Windows
+
+`setup.sh` also runs on Windows 11 from Git Bash (Claude Code runs its hooks
+there too). The steps above apply, with these differences:
+
+- **Symlinks** need Developer Mode (Settings > System > Advanced > For
+  developers), or a Git Bash run as administrator. `setup.sh` sets
+  `MSYS=winsymlinks:nativestrict`, so `ln -s` fails instead of silently copying,
+  and it stops early if it can't create a link (`--check` reports it).
+- **Prerequisites:** `winget install jqlang.jq` (open a new shell after it).
+  `setup.sh` calls `jq -b` because jq.exe writes CRLF otherwise. `git`, `npm` and
+  `uv` come from their Windows installers. Git for Windows sets `core.autocrlf=true`, so
+  `.gitattributes` forces LF checkouts. Clone after that file exists (or re-check
+  out), or bash chokes on `setup.sh`.
+- **bili** is installed with npm prefix `~/.local/bin` (npm on Windows puts the
+  shims in the prefix itself, not in `bin/`). There is no systemd, so no
+  `bili-proxy` service: bili's SessionStart hook spawns the proxy itself
+  (`attachExternal` only matters when a daemon is already listening).
+- **MCP:** servers with `"command": "npx"` are registered as `cmd /c npx ...`.
+  `rea`'s jadx jar path is the Linux one, so its jadx tools are unavailable.
+- **herdr hook:** the SessionStart hook in `claude/settings.json` runs
+  `herdr-agent-state.ps1` on Windows (`$OSTYPE` msys/cygwin) and the `.sh` elsewhere.
+- The LSP plugins install, but their language servers aren't provided
+  (no `roles/ai-cli`), so they stay idle until you put the servers on `PATH`.
 
 ## Update
 
