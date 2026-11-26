@@ -8,6 +8,6 @@
   },
   "compress": {
     "modelContextLimit": 200000,
-    "maxContextLimit": "75%"
+    "maxContextLimit": "50%"
   }
 }
