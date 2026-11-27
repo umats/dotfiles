@@ -20,7 +20,7 @@
   "defaultTools": [
     "+codemode"
   ],
-  "lastChangelogVersion": "1.6.0",
+  "lastChangelogVersion": "1.6.1",
   "theme": "dark",
   "defaultProvider": "claude-bridge",
   "defaultModel": "claude-opus-5-5",
