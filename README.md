@@ -45,7 +45,7 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
    `git`/`jq`/`uv` come from `base/core.nix` in `~/iac/nixos`, and the
    `roles/ai-cli` role provides the LSP servers the Claude LSP plugins use.
    `~/.local/bin` must be on your login `PATH` (bili and basic-memory are
-   installed there); `setup.sh` warns if it isn't.
+   installed there); `setup.sh claude` warns if it isn't.
 2. **Clone to `~/iac/dotfiles`.** (`agents/claude/mcp.json` has an absolute
    `/home/tsubus/...` path for the rea server.)
    ```bash

@@ -503,6 +503,7 @@ test_new_machine_no_claude_json() {
   run_setup all
   assert_rc 0
   [[ "$(grep -c '^bili plugin install claude' "$HOME/calls.log")" == 1 ]] || fail "bili installer not called exactly once"
+  assert_out 'login PATH'
 }
 
 test_disabled_plugin_enabled() {
@@ -1291,6 +1292,7 @@ test_home_links_tracked_files() {
   assert_out '0 changed, 2 ok'
   run_setup home --check
   assert_rc 0
+  ! grep -Fq 'login PATH' "$T/out" || fail "PATH warning shown for home"
 }
 
 test_home_untracked_file_not_linked() {

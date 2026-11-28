@@ -305,18 +305,21 @@ if ((windows)); then
   npm_prefix="$HOME/.local/bin"                          # npm on Windows puts bins in the prefix itself, not in bin/
 fi
 
-case ":$PATH:" in
-  *":$HOME/.local/bin:"*) ;;
-  *) echo "PATH: $HOME/.local/bin is not on your login PATH; add it so bili and basic-memory are found" ;;
-esac
-PATH="$HOME/.local/bin:$PATH"
-
 do_pi=0
 do_claude=0
 do_home=0
 [[ $part == pi || $part == all ]] && do_pi=1
 [[ $part == claude || $part == all ]] && do_claude=1
 [[ $part == home || $part == all ]] && do_home=1
+
+# Only the claude part installs into ~/.local/bin; check the PATH the user started with.
+if ((do_claude)); then
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) echo "PATH: $HOME/.local/bin is not on your login PATH; add it so bili and basic-memory are found" ;;
+  esac
+fi
+PATH="$HOME/.local/bin:$PATH"
 
 # Claude files that are not in the repo but must never be pruned (globs on <dir>/<name>).
 KEEP_FILES=(
