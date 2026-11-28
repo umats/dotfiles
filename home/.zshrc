@@ -4,7 +4,7 @@ typeset -U path cdpath fpath manpath
 zsh_dir=$HOME/.local/share/zsh
 
 # Add plugin directories to PATH and fpath
-for plugin_dir in alias-tips zsh-autosuggestions zsh-syntax-highlighting zsh-peco-history; do
+for plugin_dir in alias-tips zsh-autosuggestions zsh-syntax-highlighting; do
   path+="$zsh_dir/plugins/$plugin_dir"
   fpath+="$zsh_dir/plugins/$plugin_dir"
 done
@@ -14,7 +14,20 @@ ZSH=$zsh_dir/oh-my-zsh
 ZSH_CACHE_DIR=$HOME/.cache/oh-my-zsh
 # oh-my-zsh is pinned by setup.sh; never self-update.
 zstyle ':omz:update' mode disabled
-plugins=(docker extract git golang repo screen tmux sudo systemd)
+plugins=(colored-man-pages docker extract gh git golang helm kubectl rsync sudo systemd uv)
+# the zoxide plugin warns when zoxide is missing, so only load it where installed
+(( $+commands[zoxide] )) && plugins+=(zoxide)
+# fzf: Ctrl-R history, Ctrl-T file path, Alt-C cd, **<Tab> completion
+(( $+commands[fzf] )) && plugins+=(fzf)
+# CLIs without an oh-my-zsh plugin; oh-my-zsh puts this dir on fpath before compinit.
+# shortcut: generated once, not on upgrade; delete ~/.cache/oh-my-zsh/completions/_<cmd> to refresh.
+[[ -d $ZSH_CACHE_DIR/completions ]] || mkdir -p $ZSH_CACHE_DIR/completions
+for cmd args in glab 'completion -s zsh' herdr 'completion zsh' infisical 'completion zsh' k9s 'completion zsh'; do
+  (( $+commands[$cmd] )) && [[ ! -s $ZSH_CACHE_DIR/completions/_$cmd ]] || continue
+  # a failed run leaves no file behind, so it is retried next shell
+  $cmd ${=args} >| $ZSH_CACHE_DIR/completions/_$cmd 2>/dev/null || rm -f $ZSH_CACHE_DIR/completions/_$cmd
+done
+unset cmd args
 ZSH_THEME=gentoo
 [[ -r $ZSH/oh-my-zsh.sh ]] && source $ZSH/oh-my-zsh.sh
 
@@ -22,10 +35,7 @@ ZSH_THEME=gentoo
 plugins=(
   zsh-autosuggestions/zsh-autosuggestions.plugin.zsh
   zsh-syntax-highlighting/zsh-syntax-highlighting.plugin.zsh
-  zsh-peco-history/zsh-peco-history.zsh
 )
-# the plugin ships either file name; source whichever exists, once
-[[ -f $zsh_dir/plugins/zsh-peco-history/zsh-peco-history.zsh ]] || plugins[-1]=zsh-peco-history/zsh-peco-history.plugin.zsh
 (( $+commands[python3] )) && plugins=(alias-tips/alias-tips.plugin.zsh $plugins)
 for plugin in "${plugins[@]}"; do
   [[ -f "$zsh_dir/plugins/$plugin" ]] && source "$zsh_dir/plugins/$plugin"

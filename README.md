@@ -102,13 +102,12 @@ is on `PATH`, clones the zsh plugins. `setup.sh` (no argument) includes it.
 | Repo | Linked to |
 |------|-----------|
 | `home/.zshrc`, `home/.p10k.zsh` | `~/.zshrc`, `~/.p10k.zsh` |
-| `home/.peco/config.json` | `~/.peco/config.json` |
 | `home/.config/ghostty/config` | `~/.config/ghostty/config` |
 | `home/.config/wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` |
 | `home/.config/zed/*` (settings incl. extensions to install) | `~/.config/zed/` (Windows: `%APPDATA%\Zed\`) |
 | `home/.vimrc` (when added) | `~/.vimrc` |
 
-Binaries (zsh, ghostty, wezterm, peco, eza, ...) come from your
+Binaries (zsh, ghostty, wezterm, fzf, eza, ...) come from your
 package manager; `setup.sh` only places config. To sync another file, put it under `home/` at
 its path relative to `$HOME`, `git add` it (only tracked files are linked) and rerun
 `./setup.sh home`. VS Code uses its own Settings Sync and is not handled here.
@@ -121,8 +120,8 @@ a commit or tag). Mapping, by name: `ohmyzsh` → `~/.local/share/zsh/oh-my-zsh`
 `rev` is fetched and checked out, a directory that isn't a git clone is reported
 and left alone. A failed clone or fetch is a warning (counted as left/problem),
 not an abort. Pins: oh-my-zsh `52d93f1`, powerlevel10k `36f3045`, alias-tips
-`41cb143`, zsh-autosuggestions `a411ef3` (v0.7.0), zsh-syntax-highlighting `36a3c0f` (0.7.0),
-zsh-peco-history `7361596`. alias-tips needs `python3`. To bump a plugin, edit
+`41cb143`, zsh-autosuggestions `a411ef3` (v0.7.0), zsh-syntax-highlighting `36a3c0f` (0.7.0).
+alias-tips needs `python3`. To bump a plugin, edit
 its `rev` and rerun `./setup.sh home`.
 
 **Reloading.** Nothing reloads on its own after `setup.sh home` changes a file:

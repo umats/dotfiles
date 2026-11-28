@@ -6,4 +6,3 @@ powerlevel10k|https://github.com/romkatv/powerlevel10k|36f3045d69d1ba402db09d09e
 alias-tips|https://github.com/djui/alias-tips|41cb143ccc3b8cc444bf20257276cb43275f65c4
 zsh-autosuggestions|https://github.com/zsh-users/zsh-autosuggestions|a411ef3e0992d4839f0732ebeb9823024afaaaa8
 zsh-syntax-highlighting|https://github.com/zsh-users/zsh-syntax-highlighting|36a3c0f82c23934fbfa924c79453266c4edda5fd
-zsh-peco-history|https://github.com/jimeh/zsh-peco-history|73615968d46cf172931946b00f89a59da0c124a5
