@@ -497,7 +497,8 @@ write_file() {
   local dest="$1" tmp
   mkdir -p "$(dirname "$dest")"
   tmp="$(mktemp "$dest.tmp-XXXXXX")"
-  if ! { printf '%s\n' "$2" >"$tmp" && chmod 644 "$tmp" && mv -fT "$tmp" "$dest"; }; then
+  # [[ ! -d ]] stands in for GNU mv -T (not on macOS): never move into a directory or a link to one.
+  if ! { [[ ! -d $dest ]] && printf '%s\n' "$2" >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$dest"; }; then
     rm -f "$tmp"
     die "$dest: could not write"
   fi

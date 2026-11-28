@@ -132,8 +132,7 @@ window-manager config (hyprland, i3, waybar, dunst, rofi) stays in the nixos rep
 **Per OS.**
 - **Linux:** `git`, `jq`, `zsh` (and `python3` for alias-tips) from the package manager.
 - **macOS:** bash 4+ (`brew install bash`; the system bash 3.2 can't run `setup.sh`,
-  which stops early), GNU coreutils with `gnubin` first on `PATH` (`brew install
-  coreutils`; `setup.sh` uses `mv -fT`), `jq`, `git`.
+  which stops early), `jq`, `git`. macOS 12.3+ (for `readlink -f`).
 - **Windows:** see [Windows](#windows) (symlinks need Developer Mode). The plugin step
   runs only if `zsh` is on `PATH`. The clones
   are made with `core.autocrlf=false`, `core.eol=lf` and `core.symlinks=true`
