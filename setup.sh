@@ -9,9 +9,19 @@
 # The same goes for pi: npm packages and git clones that pi/settings.json doesn't
 # list, and extensions/skills/prompts in ~/.pi/agent.
 #
-# Usage: setup.sh [pi|claude|all] [--check]
+# The `home` part links every file tracked under home/ to the same path in $HOME
+# (shell and terminal config) and clones the zsh plugins pinned in
+# zsh-plugins.txt (only if zsh is installed).
+#
+# Usage: setup.sh [pi|claude|home|all] [--check]
 # Exit: 0 success / clean check, 1 error, 2 --check found problems.
 set -euo pipefail
+
+# declare -A below needs bash 4 (macOS ships 3.2).
+((BASH_VERSINFO[0] >= 4)) || {
+  echo "setup.sh: bash 4+ required (brew install bash)" >&2
+  exit 1
+}
 
 REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
@@ -43,9 +53,9 @@ part=all
 check=0
 for arg in "$@"; do
   case "$arg" in
-    pi | claude | all) part="$arg" ;;
+    pi | claude | home | all) part="$arg" ;;
     --check) check=1 ;;
-    *) echo "usage: setup.sh [pi|claude|all] [--check]" >&2; exit 1 ;;
+    *) echo "usage: setup.sh [pi|claude|home|all] [--check]" >&2; exit 1 ;;
   esac
 done
 
@@ -66,8 +76,10 @@ PATH="$HOME/.local/bin:$PATH"
 
 do_pi=0
 do_claude=0
+do_home=0
 [[ $part == pi || $part == all ]] && do_pi=1
 [[ $part == claude || $part == all ]] && do_claude=1
+[[ $part == home || $part == all ]] && do_home=1
 
 # Claude files that are not in the repo but must never be pruned (globs on <dir>/<name>).
 KEEP_FILES=(
@@ -102,6 +114,7 @@ required=(jq readlink find)
 ((do_pi && !check)) && required+=(npm)
 ((do_claude)) && required+=(claude npm git)
 ((do_claude && !check)) && required+=(uv)
+((do_home)) && required+=(git)
 for tool in "${required[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
 done
@@ -305,6 +318,27 @@ link_claude() {
   link "$REPO/claude/agents" "$HOME/.claude/agents"
   link "$REPO/pi/AGENTS.md" "$HOME/.claude/CLAUDE.md"
   bili_file
+}
+
+# Links every file tracked under home/ to the same path in $HOME. A DEST that is a link into
+# /nix/store is home-manager's; replacing it would make its next activation abort.
+link_home() {
+  local files rel dest
+  [[ -d $REPO/home ]] || return 0
+  files="$(git -C "$REPO" ls-files -z -- home | tr '\0' '\n')" || die "$REPO: git ls-files failed"
+  # fd 3: link_check prompts on stdin
+  while IFS= read -r -u 3 rel; do
+    [[ -n $rel ]] || continue
+    dest="$HOME/${rel#home/}"
+    # Zed on Windows reads %APPDATA%\Zed, not ~/.config/zed.
+    if ((windows)) && [[ $rel == home/.config/zed/* ]]; then dest="$(cygpath -u "$APPDATA")/Zed/${rel#home/.config/zed/}"; fi
+    if [[ -L $dest && "$(readlink "$dest")" == /nix/store/* ]]; then
+      echo "$dest: managed by home-manager (link into /nix/store): switch to the updated nixos config first, then rerun"
+      if ((check)); then problems=$((problems + 1)); else left=$((left + 1)); fi
+      continue
+    fi
+    link "$REPO/$rel" "$dest"
+  done 3<<<"$files"
 }
 
 # --- per-user copies -------------------------------------------------------------
@@ -1030,6 +1064,67 @@ install_tools() {
   fi
 }
 
+# --- zsh plugins ---------------------------------------------------------------
+
+zsh_share="$HOME/.local/share/zsh"
+
+# Counts a plugin problem (never aborts: the shell config guards every source).
+plugin_problem() {
+  echo "$1: $2"
+  if ((check)); then problems=$((problems + 1)); else left=$((left + 1)); fi
+}
+
+# Clones/updates the repos listed in zsh-plugins.txt (name|url|rev) at their pinned rev:
+# ohmyzsh -> oh-my-zsh, powerlevel10k -> powerlevel10k (skipped where NixOS provides it), others -> plugins/<name>.
+zsh_plugins() {
+  local name url rev dest head want
+  command -v zsh >/dev/null 2>&1 || return 0
+  export GIT_TERMINAL_PROMPT=0
+  while IFS='|' read -r name url rev; do
+    [[ -z $name || $name == \#* ]] && continue
+    [[ -n $url && -n $rev ]] || die "$REPO/zsh-plugins.txt: bad line for $name (want name|url|rev)"
+    case "$name" in
+      ohmyzsh) dest="$zsh_share/oh-my-zsh" ;;
+      powerlevel10k)
+        [[ -d /run/current-system/sw/share/zsh-powerlevel10k ]] && continue
+        dest="$zsh_share/powerlevel10k"
+        ;;
+      *) dest="$zsh_share/plugins/$name" ;;
+    esac
+    if [[ ! -e $dest && ! -L $dest ]]; then
+      if ((check)); then
+        plugin_problem "$dest" "missing (setup.sh clones $url at $rev)"
+      # clone -c: applied before the checkout and kept in the clone's config (Git for Windows defaults to autocrlf=true; some files are symlinks)
+      elif mkdir -p "$(dirname "$dest")" \
+        && git clone -q -c core.autocrlf=false -c core.eol=lf -c core.symlinks=true "$url" "$dest" </dev/null \
+        && { git -c advice.detachedHead=false -C "$dest" checkout -q "$rev" </dev/null || { rm -rf "$dest" && echo "$dest: checkout of $rev failed, clone removed"; false; }; }; then
+        changed=$((changed + 1))
+        echo "$dest: cloned $url at $rev"
+      else
+        plugin_problem "$dest" "clone or checkout of $url at $rev failed"
+      fi
+      continue
+    fi
+    if [[ ! -e $dest/.git ]]; then
+      plugin_problem "$dest" "exists but is not a git clone, left alone"
+      continue
+    fi
+    head="$(git -C "$dest" rev-parse HEAD 2>/dev/null </dev/null)" || head=""
+    want="$(git -C "$dest" rev-parse --verify -q "$rev^{commit}" 2>/dev/null </dev/null)" || want=""
+    if [[ -n $want && $head == "$want" ]]; then
+      ok=$((ok + 1))
+      echo "$dest: ok"
+    elif ((check)); then
+      plugin_problem "$dest" "not at $rev (setup.sh updates it)"
+    elif git -C "$dest" fetch -q --tags origin </dev/null && git -c advice.detachedHead=false -C "$dest" checkout -q "$rev" </dev/null; then
+      changed=$((changed + 1))
+      echo "$dest: updated to $rev"
+    else
+      plugin_problem "$dest" "fetch or checkout of $rev failed, left alone"
+    fi
+  done <"$REPO/zsh-plugins.txt"
+}
+
 # --- run -----------------------------------------------------------------------
 
 ((do_claude && !check)) && install_tools
@@ -1039,6 +1134,8 @@ install_tools() {
 ((do_claude)) && link_claude
 ((do_claude)) && claude_extras
 ((do_claude)) && claude_prune
+((do_home)) && link_home
+((do_home)) && zsh_plugins
 
 if ((check)); then
   echo "$problems problems, $ok ok"

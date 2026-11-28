@@ -168,7 +168,7 @@ new_env() {
   TPATH="$STUB:$T/tools"
 
   REPOX="$T/repo"
-  mkdir -p "$REPOX/pi" "$REPOX/claude/agents"
+  mkdir -p "$REPOX/pi" "$REPOX/claude/agents" "$REPOX/home/.config/app"
   cp "$SOURCE_REPO/setup.sh" "$REPOX/setup.sh" || fail "cannot copy setup.sh"
   local f
   for f in AGENTS.md claude-bridge.json context-roll.json mcp.json model-aliases.json pi-vcc-config.json settings.json web-search.json; do
@@ -179,6 +179,8 @@ new_env() {
   echo '{"claude":{"nativePort":18790}}' >"$REPOX/claude/bili.json"
   echo '{"rea":{"command":"~/bin/rea"},"basic-memory":{"command":"basic-memory","args":["mcp"]}}' >"$REPOX/claude/mcp.json"
   echo "agent" >"$REPOX/claude/agents/a.md"
+  echo "zshrc" >"$REPOX/home/.zshrc"
+  echo "conf" >"$REPOX/home/.config/app/conf"
   git -C "$REPOX" -c init.defaultBranch=main init -q
   git -C "$REPOX" add -A
   git -C "$REPOX" -c user.email=t@t -c user.name=t commit -q -m fixture
@@ -205,6 +207,8 @@ ALL_LINKS() {
   echo "$HOME/.pi/web-search.json $REPOX/pi/web-search.json"
   echo "$HOME/.claude/agents $REPOX/claude/agents"
   echo "$HOME/.claude/CLAUDE.md $REPOX/pi/AGENTS.md"
+  echo "$HOME/.zshrc $REPOX/home/.zshrc"
+  echo "$HOME/.config/app/conf $REPOX/home/.config/app/conf"
 }
 
 # --- tests ------------------------------------------------------------------
@@ -1236,6 +1240,183 @@ test_bili_proxy_service() {
   run_setup claude
   assert_rc 0
   assert_out 'bili-proxy: restart failed'
+}
+
+# --- home -------------------------------------------------------------------
+
+test_home_links_tracked_files() {
+  new_env
+  run_setup home
+  assert_rc 0
+  assert_link_to "$HOME/.zshrc" "$REPOX/home/.zshrc"
+  assert_link_to "$HOME/.config/app/conf" "$REPOX/home/.config/app/conf"
+  [[ ! -e $HOME/.pi && ! -e $HOME/.claude ]] || fail "pi/claude files created"
+  run_setup home
+  assert_rc 0
+  assert_out '0 changed, 2 ok'
+  run_setup home --check
+  assert_rc 0
+}
+
+test_home_untracked_file_not_linked() {
+  new_env
+  echo junk >"$REPOX/home/.DS_Store"
+  run_setup home
+  assert_rc 0
+  [[ ! -e $HOME/.DS_Store ]] || fail "untracked file linked"
+}
+
+test_home_check_reports_plain_file() {
+  new_env
+  run_setup home
+  # home/.config/app/conf sorts before home/.zshrc: the prompt must not eat the next file
+  rm "$HOME/.config/app/conf" "$HOME/.zshrc"
+  echo edited >"$HOME/.config/app/conf"
+  run_setup home --check
+  assert_rc 2
+  assert_out "$HOME/.config/app/conf"
+  assert_out '+edited'
+  assert_out "$HOME/.zshrc"
+  assert_out '2 problems'
+  [[ ! -L $HOME/.config/app/conf ]] || fail "file was changed in check mode"
+  ANSWER=r run_setup home --check
+  assert_link_to "$HOME/.config/app/conf" "$REPOX/home/.config/app/conf"
+}
+
+test_home_nix_store_link_left_alone() {
+  new_env
+  ln -s /nix/store/x-home-manager-files/.zshrc "$HOME/.zshrc"
+  run_setup home --check
+  assert_rc 2
+  assert_out 'managed by home-manager'
+  run_setup home
+  assert_rc 0
+  assert_out '1 left alone'
+  [[ "$(readlink "$HOME/.zshrc")" == /nix/store/x-home-manager-files/.zshrc ]] || fail "nix link was replaced"
+  assert_link_to "$HOME/.config/app/conf" "$REPOX/home/.config/app/conf"
+}
+
+test_home_needs_git_repo() {
+  new_env
+  rm -rf "$REPOX/.git"
+  run_setup home
+  assert_rc 1
+  [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
+}
+
+test_home_needs_git_tool() {
+  new_env
+  make_tools_dir "$T/tools-nogit" git
+  TPATH="$STUB:$T/tools-nogit"
+  run_setup home
+  assert_rc 1
+  assert_out git
+}
+
+# --- zsh plugins ------------------------------------------------------------
+
+# Local upstream repo $T/up/NAME with one commit; prints its HEAD.
+mk_upstream() {
+  local up="$T/up/$1"
+  mkdir -p "$up"
+  git -C "$up" -c init.defaultBranch=main init -q
+  echo "$1" >"$up/f"
+  git -C "$up" add f
+  git -C "$up" -c user.email=t@t -c user.name=t commit -q -m one
+  git -C "$up" rev-parse HEAD
+}
+
+# After new_env: a zsh stub, upstreams a (pinned by sha) and s (pinned by annotated tag), and the fake repo's zsh-plugins.txt.
+plugin_fixture() {
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB/zsh"
+  chmod +x "$STUB/zsh"
+  A_SHA="$(mk_upstream a)"
+  mk_upstream s >/dev/null
+  git -C "$T/up/s" -c user.email=t@t -c user.name=t tag -a -m rel 0.7.0
+  printf '# pins\n\nalias-tips|%s|%s\nzsh-syntax-highlighting|%s|0.7.0\n' "$T/up/a" "$A_SHA" "$T/up/s" >"$REPOX/zsh-plugins.txt"
+  PA="$HOME/.local/share/zsh/plugins/alias-tips"
+  PS="$HOME/.local/share/zsh/plugins/zsh-syntax-highlighting"
+}
+
+test_zsh_plugins_cloned_then_noop() {
+  new_env
+  plugin_fixture
+  run_setup home --check
+  assert_rc 2
+  assert_out 'missing'
+  [[ ! -e $PA ]] || fail "check cloned"
+  run_setup home
+  assert_rc 0
+  [[ "$(git -C "$PA" rev-parse HEAD)" == "$A_SHA" ]] || fail "alias-tips not at pin"
+  [[ "$(git -C "$PS" rev-parse HEAD)" == "$(git -C "$T/up/s" rev-parse '0.7.0^{commit}')" ]] || fail "tag pin not checked out"
+  [[ "$(git -C "$PA" config core.autocrlf)" == false && "$(git -C "$PA" config core.eol)" == lf && "$(git -C "$PA" config core.symlinks)" == true ]] || fail "clone config not persisted"
+  run_setup home
+  assert_rc 0
+  assert_out '0 changed'
+  run_setup home --check
+  assert_rc 0
+}
+
+test_zsh_plugins_moved_pin_updated() {
+  new_env
+  plugin_fixture
+  run_setup home
+  assert_rc 0
+  echo more >>"$T/up/a/f"
+  git -C "$T/up/a" -c user.email=t@t -c user.name=t commit -q -am two
+  local new
+  new="$(git -C "$T/up/a" rev-parse HEAD)"
+  sed -i "s/$A_SHA/$new/" "$REPOX/zsh-plugins.txt"
+  run_setup home --check
+  assert_rc 2
+  assert_out 'not at'
+  run_setup home
+  assert_rc 0
+  assert_out '1 changed'
+  [[ "$(git -C "$PA" rev-parse HEAD)" == "$new" ]] || fail "not updated to the moved pin"
+}
+
+test_zsh_plugins_non_git_dir_left_alone() {
+  new_env
+  plugin_fixture
+  mkdir -p "$PA"
+  echo mine >"$PA/f"
+  run_setup home
+  assert_rc 0
+  assert_out 'not a git clone'
+  assert_out '1 left alone'
+  [[ "$(cat "$PA/f")" == mine ]] || fail "dir was touched"
+  [[ -d $PS/.git ]] || fail "other plugin not cloned"
+}
+
+test_zsh_plugins_unreachable_url_warns() {
+  new_env
+  plugin_fixture
+  printf 'alias-tips|file://%s/nowhere|abc\nzsh-syntax-highlighting|%s|0.7.0\n' "$T" "$T/up/s" >"$REPOX/zsh-plugins.txt"
+  run_setup home
+  assert_rc 0
+  assert_out 'failed'
+  assert_out '1 left alone'
+  [[ -d $PS/.git ]] || fail "later plugin not cloned"
+}
+
+test_zsh_plugins_bad_rev_removes_clone() {
+  new_env
+  plugin_fixture
+  printf 'alias-tips|%s|0000000000000000000000000000000000000000\n' "$T/up/a" >"$REPOX/zsh-plugins.txt"
+  run_setup home
+  assert_rc 0
+  assert_out 'clone removed'
+  [[ ! -e $HOME/.local/share/zsh/plugins/alias-tips ]] || fail "unpinned clone left in place"
+}
+
+test_zsh_plugins_skipped_without_zsh() {
+  new_env
+  plugin_fixture
+  rm "$STUB/zsh"
+  run_setup home
+  assert_rc 0
+  [[ ! -e $HOME/.local/share/zsh ]] || fail "plugins cloned without zsh"
 }
 
 # --- runner -----------------------------------------------------------------
