@@ -1,5 +1,8 @@
 background = #1a1b26
-font-family = MesloLGS Nerd Font
+font-family = JetBrains Mono
+font-feature = -calt
+font-feature = -liga
+font-feature = -dlig
 font-size = 11
 foreground = #c0caf5
 window-padding-x = 4
