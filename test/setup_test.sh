@@ -5,7 +5,7 @@ set -u
 
 HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 SOURCE_REPO="$(dirname "$HERE")"
-TOOL_NAMES=(bash jq readlink dirname basename mktemp date ln mv cp rm mkdir cat diff grep sed printf env cmp sort chmod git touch tr head wc tail find test)
+TOOL_NAMES=(bash jq readlink dirname basename mktemp date ln mv cp rm mkdir cat diff grep sed printf env cmp sort chmod git touch tr head wc tail find test sh)
 
 fail() {
   echo "    $*" >&2
@@ -138,6 +138,36 @@ echo "systemctl $*" >>"$HOME/calls.log"
 [[ $2 == is-active && ${STUB_BILI_INACTIVE:-} == 1 ]] && exit 3
 exit 0
 EOF2
+  # ssh: logs its options and target, then runs the command like a remote non-login shell
+  # would: in the target's own fake HOME (STUB_SSH_ROOT/<target>).
+  cat >"$stub/ssh" <<'EOF3'
+#!/usr/bin/env bash
+opts=()
+while (($#)); do
+  case "$1" in
+    -o) opts+=("$1" "$2"); shift 2 ;;
+    -n) opts+=("$1"); exec </dev/null; shift ;; # like real ssh -n: don't read the caller's stdin
+    -t) opts+=("$1"); shift ;;
+    *) break ;;
+  esac
+done
+target="$1"; shift
+echo "ssh ${opts[*]} $target" >>"$HOME/ssh.log"
+for t in ${STUB_SSH_FAIL:-}; do
+  [[ $t == "$target" ]] && { echo "ssh: connect to host failed" >&2; exit 255; }
+done
+cmd="$*" # real ssh joins the remote command words with spaces
+[[ $cmd == *-lc* ]] || { echo "stub ssh: not a login shell" >&2; exit 99; }
+mkdir -p "$STUB_SSH_ROOT/$target"
+HOME="$STUB_SSH_ROOT/$target" SHELL="${0%/*}/loginsh" exec "${STUB_REAL_ZSH:-sh}" -c "$cmd"
+EOF3
+  # $SHELL on the remote: logs its first argument, then drops -l (a real login shell would
+  # reset PATH and lose the stubs).
+  cat >"$stub/loginsh" <<'EOF3'
+#!/usr/bin/env bash
+echo "$1" >>"$HOME/loginsh.log"
+exec "${STUB_REAL_ZSH:-sh}" -c "$2"
+EOF3
   chmod +x "$stub"/* "$templates"/*
 }
 
@@ -160,7 +190,7 @@ new_env() {
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home"
   mkdir -p "$HOME"
-  unset STUB_BILI_UNIT STUB_BILI_INACTIVE STUB_NPM_FAIL STUB_UV_FAIL STUB_USER STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL
+  unset STUB_BILI_UNIT STUB_BILI_INACTIVE STUB_NPM_FAIL STUB_UV_FAIL STUB_USER STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL STUB_SSH_FAIL
   export STUB_FIXTURES="$HERE/fixtures" STUB_TEMPLATES="$T/templates"
   STUB="$T/stub"
   write_stubs "$STUB" "$STUB_TEMPLATES"
@@ -1417,6 +1447,334 @@ test_zsh_plugins_skipped_without_zsh() {
   run_setup home
   assert_rc 0
   [[ ! -e $HOME/.local/share/zsh ]] || fail "plugins cloned without zsh"
+}
+
+# --- deploy -----------------------------------------------------------------
+
+# new_env plus a bare origin, the fake repo pushed to it, and a clone of it under HOME
+# (setup.sh deploys the repo it lives in, which must be under HOME). Targets are fake homes
+# in $T/remote.
+deploy_env() {
+  new_env
+  # Remote commands run under the real zsh (the remote login shell is zsh on some hosts).
+  # Resolved before PATH is restricted; empty if zsh is missing, then the stub uses sh.
+  STUB_REAL_ZSH="$(command -v zsh || true)"
+  export STUB_REAL_ZSH
+  # NixOS's /etc/zshenv resets PATH unless it believes it already ran.
+  export __NIXOS_SET_ENVIRONMENT_DONE=1 __ETC_ZSHENV_SOURCED=1
+  git -c init.defaultBranch=main init -q --bare "$T/origin.git"
+  git -C "$REPOX" remote add origin "$T/origin.git"
+  git -C "$REPOX" push -q origin main
+  mkdir -p "$HOME/iac"
+  git clone -q "$T/origin.git" "$HOME/iac/dotfiles"
+  LOCAL="$HOME/iac/dotfiles"
+  export STUB_SSH_ROOT="$T/remote"
+}
+
+# run_deploy ARGS... -> sets rc, output in $T/out (stdin: $ANSWER if set, else /dev/null; never a terminal)
+run_deploy() {
+  if [[ -n ${ANSWER:-} ]]; then
+    printf '%s\n' "$ANSWER" | PATH="$TPATH" "$LOCAL/setup.sh" "$@" >"$T/out" 2>&1 && rc=0 || rc=$?
+  else
+    PATH="$TPATH" "$LOCAL/setup.sh" "$@" </dev/null >"$T/out" 2>&1 && rc=0 || rc=$?
+  fi
+}
+
+# Commit FILE (content "x") to origin through a scratch clone.
+push_to_origin() {
+  git clone -q "$T/origin.git" "$T/scratch"
+  mkdir -p "$(dirname "$T/scratch/$1")"
+  echo x >"$T/scratch/$1"
+  git -C "$T/scratch" add "$1"
+  git -C "$T/scratch" -c user.email=t@t -c user.name=t commit -q -m "add $1"
+  git -C "$T/scratch" push -q origin main
+}
+
+test_deploy_clones_and_links() {
+  deploy_env
+  run_deploy home --deploy a@h1,b@h2
+  assert_rc 0
+  [[ -d $T/remote/a@h1/iac/dotfiles/.git ]] || fail "a@h1 not cloned"
+  assert_link_to "$T/remote/b@h2/.zshrc" "$T/remote/b@h2/iac/dotfiles/home/.zshrc"
+  assert_out 'a@h1: ok'
+  assert_out 'b@h2: ok'
+  assert_out 'deploy: 2 ok, 0 problems, 0 skipped, 0 failed'
+  [[ ! -e $HOME/.zshrc ]] || fail "local setup ran"
+  grep -Fq -- '-o BatchMode=yes -o ConnectTimeout=10 -n a@h1' "$HOME/ssh.log" || fail "ssh args: $(cat "$HOME/ssh.log")"
+  # $SHELL was expanded on the remote side and got -lc
+  grep -Fq -- '-lc' "$T/remote/a@h1/loginsh.log" || fail "remote shell not started as login shell"
+}
+
+test_deploy_pulls_existing_clone() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  assert_rc 0
+  push_to_origin home/.extra
+  run_deploy home --deploy a@h1
+  assert_rc 0
+  [[ -L $T/remote/a@h1/.extra ]] || fail "new file not linked after pull"
+}
+
+test_deploy_failing_target_continues() {
+  deploy_env
+  STUB_SSH_FAIL=b@h2 run_deploy home --deploy a@h1,b@h2,c@h3
+  assert_rc 1
+  assert_out 'b@h2: failed (exit 255)'
+  assert_out 'c@h3: ok'
+  assert_out 'deploy: 2 ok, 0 problems, 0 skipped, 1 failed'
+  assert_out 'failed: b@h2'
+}
+
+# An unpushed local commit in the clone $1.
+commit_on_target() { git -C "$1" -c user.email=t@t -c user.name=t commit -q --allow-empty -m local; }
+origin_head() { git -C "$T/origin.git" rev-parse main; }
+
+test_deploy_unpushed_commit_on_target_is_skipped() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  assert_rc 0
+  local clone="$T/remote/a@h1/iac/dotfiles"
+  commit_on_target "$clone"
+  push_to_origin home/.extra
+  run_deploy home --deploy a@h1
+  assert_rc 0
+  assert_out 'a@h1: skipped'
+  [[ "$(git -C "$clone" log -1 --format=%s)" == local ]] || fail "local commit not kept"
+}
+
+test_deploy_dirty_clone_answer_no_skips() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  local clone="$T/remote/a@h1/iac/dotfiles"
+  echo mod >>"$clone/home/.zshrc"
+  ANSWER=n run_deploy home --deploy a@h1
+  assert_rc 0
+  assert_out 'home/.zshrc'
+  assert_out 'a@h1: skipped (local changes kept)'
+  grep -Fq mod "$clone/home/.zshrc" || fail "edit lost"
+}
+
+test_deploy_dirty_clone_answer_yes_resets() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  local clone="$T/remote/a@h1/iac/dotfiles"
+  commit_on_target "$clone"
+  echo mod >>"$clone/home/.zshrc"
+  push_to_origin home/.extra
+  ANSWER=y run_deploy home --deploy a@h1
+  assert_rc 0
+  assert_out 'a@h1: ok'
+  assert_out 'uncommitted changes saved'
+  assert_out 'dotfiles-before-deploy'
+  [[ "$(git -C "$clone" rev-parse HEAD)" == "$(origin_head)" ]] || fail "not reset to origin"
+  [[ -z "$(git -C "$clone" status --porcelain -uno)" ]] || fail "tree not clean"
+  [[ -n "$(git -C "$clone" stash list)" ]] || fail "edit not stashed"
+  local b
+  b="$(git -C "$clone" branch --list 'dotfiles-before-deploy-*' --format='%(refname:short)')"
+  [[ "$(git -C "$clone" log -1 --format=%s "$b")" == local ]] || fail "old HEAD not kept"
+  [[ -L $T/remote/a@h1/.extra ]] || fail "new file not linked"
+  # A second y with only an uncommitted edit must leave the earlier backup alone.
+  echo mod2 >>"$clone/home/.zshrc"
+  ANSWER=y run_deploy home --deploy a@h1
+  assert_rc 0
+  [[ "$(git -C "$clone" branch --list 'dotfiles-before-deploy-*' --format='%(refname:short)')" == "$b" ]] || fail "backup branches changed"
+  [[ "$(git -C "$clone" log -1 --format=%s "$b")" == local ]] || fail "backup moved"
+  [[ "$(git -C "$clone" stash list | wc -l)" -eq 2 ]] || fail "earlier stash lost"
+}
+
+test_deploy_skipped_target_does_not_stop_the_next() {
+  deploy_env
+  run_deploy home --deploy a@h1,b@h2
+  echo mod >>"$T/remote/a@h1/iac/dotfiles/home/.zshrc"
+  run_deploy home --deploy a@h1,b@h2
+  assert_rc 0
+  assert_out 'a@h1: skipped'
+  assert_out 'b@h2: ok'
+  assert_out 'deploy: 1 ok, 0 problems, 1 skipped, 0 failed'
+}
+
+test_deploy_answers_are_per_target() {
+  deploy_env
+  run_deploy home --deploy a@h1,b@h2
+  echo mod >>"$T/remote/a@h1/iac/dotfiles/home/.zshrc"
+  echo mod >>"$T/remote/b@h2/iac/dotfiles/home/.zshrc"
+  ANSWER=$'n\ny' run_deploy home --deploy a@h1,b@h2
+  assert_rc 0
+  assert_out 'a@h1: skipped'
+  assert_out 'b@h2: ok'
+  [[ -n "$(git -C "$T/remote/a@h1/iac/dotfiles" status --porcelain -uno)" ]] || fail "a@h1 was reset"
+  [[ -z "$(git -C "$T/remote/b@h2/iac/dotfiles" status --porcelain -uno)" ]] || fail "b@h2 not reset"
+}
+
+test_deploy_untracked_file_is_not_a_change() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  echo mine >"$T/remote/a@h1/iac/dotfiles/notes"
+  run_deploy home --deploy a@h1
+  assert_rc 0
+  assert_out 'a@h1: ok'
+  [[ -f $T/remote/a@h1/iac/dotfiles/notes ]] || fail "untracked file gone"
+}
+
+test_deploy_pi_settings_edit_is_kept_silently() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  local clone="$T/remote/a@h1/iac/dotfiles"
+  echo '{"packages":["x"]}' >"$clone/pi/settings.json"
+  push_to_origin home/.extra
+  run_deploy home --deploy a@h1
+  assert_rc 0
+  assert_out 'a@h1: ok'
+  grep -Fq '"x"' "$clone/pi/settings.json" || fail "pi edit lost"
+  [[ -L $T/remote/a@h1/.extra ]] || fail "not updated"
+}
+
+test_deploy_pi_settings_changed_on_both_sides_asks() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  local clone="$T/remote/a@h1/iac/dotfiles"
+  echo '{"packages":["x"]}' >"$clone/pi/settings.json"
+  push_to_origin pi/settings.json
+  run_deploy home --deploy a@h1
+  assert_rc 0
+  assert_out 'a@h1: skipped'
+  ANSWER=y run_deploy home --deploy a@h1
+  assert_rc 0
+  assert_out 'a@h1: ok'
+  [[ "$(cat "$clone/pi/settings.json")" == x ]] || fail "not origin's file"
+  [[ -n "$(git -C "$clone" stash list)" ]] || fail "edit not stashed"
+}
+
+test_deploy_reset_keeps_pi_settings_edit() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  local clone="$T/remote/a@h1/iac/dotfiles"
+  commit_on_target "$clone"
+  echo '{"packages":["x"]}' >"$clone/pi/settings.json"
+  push_to_origin home/.extra
+  ANSWER=y run_deploy home --deploy a@h1
+  assert_rc 0
+  assert_out 'a@h1: ok'
+  [[ "$(git -C "$clone" rev-parse HEAD)" == "$(origin_head)" ]] || fail "not reset to origin"
+  grep -Fq '"x"' "$clone/pi/settings.json" || fail "pi edit lost"
+}
+
+test_deploy_untracked_file_in_the_way_fails_safely() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  local clone="$T/remote/a@h1/iac/dotfiles"
+  echo mine >"$clone/home/.extra"
+  push_to_origin home/.extra
+  run_deploy home --deploy a@h1
+  assert_rc 1
+  assert_out 'a@h1: failed'
+  echo mod >>"$clone/home/.zshrc"
+  ANSWER=y run_deploy home --deploy a@h1
+  assert_rc 1
+  assert_out 'a@h1: failed'
+  [[ "$(cat "$clone/home/.extra")" == mine ]] || fail "untracked file overwritten"
+  git -C "$clone" stash show -p | grep -Fq mod || fail "edit lost on failed reset"
+}
+
+test_deploy_check_skips_dirty_target_with_exit_2() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  echo mod >>"$T/remote/a@h1/iac/dotfiles/home/.zshrc"
+  run_deploy home --check --deploy a@h1
+  assert_rc 2
+  assert_out 'a@h1: skipped'
+}
+
+test_deploy_check_after_overwrite_reports_problems() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  echo mod >>"$T/remote/a@h1/iac/dotfiles/home/.zshrc"
+  rm "$T/remote/a@h1/.zshrc"
+  echo plain >"$T/remote/a@h1/.zshrc"
+  ANSWER=y run_deploy home --check --deploy a@h1
+  assert_rc 2
+  assert_out 'a@h1: problems'
+  assert_out 'deploy: 0 ok, 1 problems, 0 skipped, 0 failed'
+}
+
+test_deploy_fetch_failure_fails_without_asking() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  local clone="$T/remote/a@h1/iac/dotfiles"
+  echo mod >>"$clone/home/.zshrc"
+  git -C "$clone" remote set-url origin "$T/gone.git"
+  run_deploy home --deploy a@h1
+  assert_rc 1
+  assert_out 'a@h1: failed'
+  grep -Fq "a@h1: skipped" "$T/out" && fail "skipped on a failed fetch"
+  grep -Fq .zshrc "$T/out" && fail "listed changes on a failed fetch"
+  return 0
+}
+
+test_deploy_no_upstream_fails_without_asking() {
+  deploy_env
+  run_deploy home --deploy a@h1
+  git -C "$T/remote/a@h1/iac/dotfiles" branch --unset-upstream
+  run_deploy home --deploy a@h1
+  assert_rc 1
+  assert_out 'no upstream branch'
+  assert_out 'a@h1: failed'
+  grep -Fq "a@h1: skipped" "$T/out" && fail "skipped without an upstream"
+  return 0
+}
+
+test_deploy_check_problems() {
+  deploy_env
+  mkdir -p "$T/remote/a@h1"
+  echo plain >"$T/remote/a@h1/.zshrc"
+  run_deploy home --check --deploy a@h1
+  assert_rc 2
+  assert_out 'a@h1: problems'
+  assert_out 'deploy: 0 ok, 1 problems, 0 skipped, 0 failed'
+}
+
+test_deploy_rejects_bad_targets() {
+  deploy_env
+  local bad
+  for bad in '' 'a@h1,' 'meiwa' 'a b@h' '-oProxyCommand=x@h' ',a@h1' 'a@h1,,b@h2' $'a@h1\nb@h2'; do
+    run_deploy home --deploy "$bad"
+    assert_rc 1
+    assert_out 'usage:'
+  done
+  run_deploy home --deploy
+  assert_rc 1
+  assert_out 'usage:'
+  [[ ! -e $HOME/ssh.log ]] || fail "ssh called for a bad target"
+}
+
+test_deploy_repo_outside_home() {
+  new_env
+  run_setup home --deploy a@h1
+  assert_rc 1
+  assert_out 'not under'
+  [[ ! -e $HOME/ssh.log ]] || fail "ssh called"
+}
+
+test_deploy_needs_origin() {
+  deploy_env
+  git -C "$LOCAL" remote remove origin
+  run_deploy home --deploy a@h1
+  assert_rc 1
+  assert_out 'deploy: no origin remote'
+  [[ ! -e $HOME/ssh.log ]] || fail "ssh called"
+}
+
+test_deploy_warns_about_unpushed_commits() {
+  deploy_env
+  git -C "$LOCAL" -c user.email=t@t -c user.name=t commit -q --allow-empty -m ahead
+  run_deploy home --deploy a@h1
+  assert_rc 0
+  assert_out 'local commits not pushed'
+  git -C "$LOCAL" branch --unset-upstream
+  run_deploy home --deploy a@h1
+  assert_rc 0
+  grep -Fq 'not pushed' "$T/out" && fail "warned without an upstream"
+  return 0
 }
 
 # --- runner -----------------------------------------------------------------

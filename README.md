@@ -186,6 +186,47 @@ cd ~/iac/dotfiles && git pull
 
 After applying, a second `./setup.sh` run prints `0 changed`.
 
+## Deploy to other machines
+
+```bash
+./setup.sh [pi|claude|home|all] [--check] --deploy user@host[,user@host...]
+```
+
+Brings each target account up to the pushed git state: over ssh it clones this repo
+(same path relative to `$HOME`, from this clone's `origin`) if missing, fast-forwards it
+to `origin`, then runs that clone's `./setup.sh` with the same part and
+`--check`. Targets are handled one at a time and a failing target doesn't stop the next
+one. Nothing runs locally. Exit: 1 if any target failed, else 2 if a `--check` found
+problems or skipped a target, else 0.
+
+- Targets are passed to `ssh` as given, so `~/.ssh/config` aliases work as `user@alias`. Your key must
+  reach every target (`BatchMode`: no password prompts) and each target must already be
+  in your local `known_hosts` (ssh to it once first).
+- Each target account clones and pulls from `origin` with its own key for that host.
+  The git host must already be in its `known_hosts`, otherwise the first deploy fails
+  with "Host key verification failed" (under a terminal, git may prompt instead).
+- `setup.sh` runs in the target's login shell, so bash 4+, git and the part's tools must
+  be on its login `PATH` (Homebrew on macOS).
+- Only pushed commits are deployed; targets follow their checked-out branch's upstream (`origin`'s default branch for a fresh clone). Uncommitted
+  changes are not deployed, and a warning is printed if local commits are unpushed.
+- Changes on a target (uncommitted edits to tracked files, or unpushed commits) are listed
+  and you're asked whether to overwrite them. `y`: uncommitted edits are stashed
+  on the target (`git stash list`; never re-applied), unpushed commits are kept
+  on a new branch `dotfiles-before-deploy-<timestamp>`, and the clone is reset to `origin`. Anything else,
+  or no input (stdin empty, e.g. `</dev/null` or cron; piped answers are read, one line
+  per asked target), skips that target: the run still exits 0 (with `--check`, 2).
+  Untracked files never count.
+- Edits pi makes to `pi/settings.json` don't count and are kept, unless `origin` changed
+  that file too; then you're asked like for any other change.
+- An untracked file where `origin` now has a tracked file makes that target fail;
+  nothing is overwritten.
+- `--check` still clones and fast-forwards the targets (and resets one after you answer
+  `y`). Its prompts need a terminal, and ssh
+  then prints "Connection to X closed." after each target. "adopt" copies the target's
+  file into that target's clone and leaves it there; until you push it from there,
+  the next deploy to that target asks before overwriting it.
+- It doesn't run `nixos-rebuild`, doesn't push, and doesn't support Windows targets.
+
 ## Tests
 
 ```bash

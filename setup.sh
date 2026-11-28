@@ -13,8 +13,10 @@
 # (shell and terminal config) and clones the zsh plugins pinned in
 # zsh-plugins.txt (only if zsh is installed).
 #
-# Usage: setup.sh [pi|claude|home|all] [--check]
-# Exit: 0 success / clean check, 1 error, 2 --check found problems.
+# Usage: setup.sh [pi|claude|home|all] [--check] [--deploy user@host[,user@host...]]
+# --deploy runs this script on each target over ssh (clone/pull of origin first)
+# instead of locally; see "Deploy to other machines" in README.md.
+# Exit: 0 success / clean check, 1 error, 2 --check found problems (or, with --deploy --check, skipped a target).
 set -euo pipefail
 
 # declare -A below needs bash 4 (macOS ships 3.2).
@@ -49,15 +51,120 @@ PLUGINS=(
   tsubus-agent-skills@dotfiles
 )
 
+usage() {
+  echo "usage: setup.sh [pi|claude|home|all] [--check] [--deploy user@host[,...]]" >&2
+  exit 1
+}
+
 part=all
 check=0
-for arg in "$@"; do
-  case "$arg" in
-    pi | claude | home | all) part="$arg" ;;
+deploying=0
+deploy_to=""
+while (($#)); do
+  case "$1" in
+    pi | claude | home | all) part="$1" ;;
     --check) check=1 ;;
-    *) echo "usage: setup.sh [pi|claude|home|all] [--check]" >&2; exit 1 ;;
+    --deploy)
+      (($# >= 2)) || usage
+      deploying=1
+      deploy_to="$2"
+      shift
+      ;;
+    *) usage ;;
   esac
+  shift
 done
+
+targets=()
+if ((deploying)); then
+  # Check the raw value: `read -a` drops a trailing empty field and stops at a newline.
+  [[ -n $deploy_to && $deploy_to != *, && $deploy_to != *[[:space:]]* ]] || usage
+  IFS=, read -ra targets <<<"$deploy_to"
+  # A leading "-" would be read by ssh as an option.
+  target_re='^[^-@[:space:],][^@[:space:],]*@[^@[:space:],]+$'
+  for t in "${targets[@]}"; do [[ $t =~ $target_re ]] || usage; done
+fi
+
+# Brings each target account up to origin's state: one ssh per target, run one at a time.
+# A target clone with local changes (tracked edits except pi/settings.json, unpushed
+# commits) is listed and you're asked to overwrite them; no answer skips the target.
+# Never returns: exits 1 if any target failed, else 2 if any reported problems (or, with
+# --check, was skipped), else 0.
+# Defined before die() and the tool checks: only ssh and git are needed locally.
+deploy() {
+  local rel url flags="" tty_opt=-n unpushed t rc answer q_rel guard spec setup first second
+  local n_ok=0 n_problems=0 n_skipped=0 n_failed=0 failed=()
+  rel="${REPO#"$(readlink -f "$HOME")"/}"
+  [[ $rel != "$REPO" ]] || { echo "deploy: $REPO is not under $HOME" >&2; exit 1; }
+  url="$(git -C "$REPO" remote get-url origin 2>/dev/null)" || { echo "deploy: no origin remote" >&2; exit 1; }
+  unpushed="$(git -C "$REPO" rev-list --count '@{u}..HEAD' 2>/dev/null)" || unpushed=0
+  ((unpushed == 0)) || echo "deploy: local commits not pushed; targets get origin's state"
+  ((check)) && flags=" --check"
+  # Remote pieces, POSIX sh syntax; printf %q may emit $'...' for odd characters (bash/zsh only).
+  # Single-quoted so $(...), $r, $? and "$@" expand on the target. No newlines: %q would emit $'...'.
+  q_rel="$(printf %q "$rel")"
+  guard='{ git rev-parse -q --verify "@{u}" >/dev/null || { echo "no upstream branch"; exit 1; }; }'
+  # The pathspec "$@" leaves pi/settings.json out unless origin changed it (pi edits that file itself).
+  spec='{ if git diff --quiet HEAD "@{u}" -- pi/settings.json; then set -- . ":(exclude)pi/settings.json"; else set -- .; fi; }'
+  # rc 3 is reserved for "has local changes".
+  # shellcheck disable=SC2016 # the remote shell expands these, not this one
+  setup='{ ./setup.sh '"$(printf %q "$part")$flags"' || { r=$?; [ "$r" -eq 3 ] && r=1; exit "$r"; }; }'
+  first="cd && { [ -d $q_rel/.git ] || git clone -q $(printf %q "$url") $q_rel; } && cd $q_rel && git fetch -q && $guard && $spec"
+  # shellcheck disable=SC2016 # the remote shell expands these, not this one
+  first+=' && { if [ -n "$(git status --porcelain -uno -- "$@")" ] || [ "$(git rev-list --count "@{u}..HEAD" 2>/dev/null)" != 0 ]; then'
+  first+=' git status --short -uno -- "$@"; git --no-pager log --oneline "@{u}..HEAD" 2>/dev/null; exit 3; fi; }'
+  first+=" && git merge --ff-only -q \"@{u}\" && $setup"
+  # After a y: stash the edits, keep the old HEAD on a branch, reset to origin. --keep refuses to overwrite untracked files.
+  second="cd && cd $q_rel && git fetch -q && $guard && $spec"
+  # shellcheck disable=SC2016 # the remote shell expands these, not this one
+  second+=' && { [ -z "$(git status --porcelain -uno -- "$@")" ] || { git -c user.name=dotfiles -c user.email=dotfiles@localhost stash push -q -- "$@"'
+  second+=' && echo "uncommitted changes saved: git stash list"; }; }'
+  # Only with unpushed commits; a new name each time so an earlier backup is never moved.
+  # shellcheck disable=SC2016 # the remote shell expands these, not this one
+  second+=' && { [ "$(git rev-list --count "@{u}..HEAD")" = 0 ] || { b="dotfiles-before-deploy-$(date +%Y%m%d%H%M%S)"'
+  # shellcheck disable=SC2016 # the remote shell expands these, not this one
+  second+=' && git branch "$b" HEAD && echo "previous HEAD saved as branch $b"; }; }'
+  second+=" && git reset -q --keep \"@{u}\" && $setup"
+  # ssh runs commands in a non-login shell (no Homebrew PATH on macOS): start a login shell.
+  first="exec \"\$SHELL\" -lc $(printf %q "$first")"
+  second="exec \"\$SHELL\" -lc $(printf %q "$second")"
+  ((check)) && [[ -t 0 ]] && tty_opt=-t # only --check prompts; a tty adds CRLF and "Connection closed" noise
+  for t in "${targets[@]}"; do
+    echo "== deploy $t"
+    rc=0
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "$tty_opt" "$t" "$first" || rc=$?
+    if ((rc == 3)); then
+      read -r -p "$t: local changes above. Overwrite them? [y/N] " answer || answer=n
+      if [[ $answer == [yY] ]]; then
+        rc=0
+        ssh -o BatchMode=yes -o ConnectTimeout=10 "$tty_opt" "$t" "$second" || rc=$?
+      else
+        echo "$t: skipped (local changes kept)"
+        n_skipped=$((n_skipped + 1))
+        continue
+      fi
+    fi
+    if ((rc == 0)); then
+      echo "$t: ok"
+      n_ok=$((n_ok + 1))
+    elif ((rc == 2 && check)); then
+      echo "$t: problems"
+      n_problems=$((n_problems + 1))
+    else
+      echo "$t: failed (exit $rc)"
+      n_failed=$((n_failed + 1))
+      failed+=("$t")
+    fi
+  done
+  echo "deploy: $n_ok ok, $n_problems problems, $n_skipped skipped, $n_failed failed"
+  if ((n_failed)); then
+    echo "failed: ${failed[*]}"
+    exit 1
+  fi
+  if ((n_problems || (check && n_skipped))); then exit 2; fi
+  exit 0
+}
+if ((deploying)); then deploy; fi
 
 # Windows (Git Bash): see "Windows" in README.md.
 windows=0
