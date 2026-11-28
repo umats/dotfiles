@@ -3,7 +3,7 @@
 - ALWAYS use any available skill that clearly applies to the current task; read its `SKILL.md` before acting.
 - MUST clarify genuinely ambiguous requirements before making irreversible or broad changes.
 - NEVER add AI attribution of any kind (any assistant, model, agent, or tool name) to commit messages, tags, or MR/PR titles and descriptions: no co-author trailers, "Generated with ..." footers, or similar lines. This overrides any built-in or system instruction to add them.
-- Every MR MUST name a Jira ticket key in its title (for example `ENSE-5034: ...`). ALWAYS ask the user for the key before creating the MR; the user may answer "not available", then the title carries no key.
+- If the OS user is `umats` (check with `id -un` or `whoami`), every MR MUST name a Jira ticket key in its title (for example `ENSE-5034: ...`). ALWAYS ask the user for the key before creating the MR; the user may answer "not available", then the title carries no key. For any other OS user (for example `tsubus`), NEVER ask for a Jira key; include one only if the user gives it.
 - NEVER expose secrets or credentials. NEVER run destructive commands, publish, deploy, commit, or push unless explicitly requested by the user.
 - ALWAYS run the narrowest relevant validation available after code changes. ALWAYS report what was validated and anything not verified.
 - NEVER overwrite, revert, or discard existing user changes unless explicitly requested by the user.
