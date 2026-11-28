@@ -22,6 +22,7 @@ if wezterm.target_triple:find('windows') then
   end
   config.launch_menu = {
     { label = 'PowerShell', args = { 'powershell.exe', '-NoLogo' }, domain = { DomainName = 'local' } },
+    { label = 'Git Bash', args = { 'C:/Program Files/Git/bin/bash.exe', '-l', '-i' }, domain = { DomainName = 'local' } },
   }
 end
 
