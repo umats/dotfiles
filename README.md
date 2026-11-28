@@ -6,23 +6,23 @@ repo doesn't declare, and clones the pinned zsh plugins.
 
 | Repo | Linked to |
 |------|-----------|
-| `pi/*.json`, `pi/AGENTS.md` | `~/.pi/agent/` (`web-search.json` → `~/.pi/`) |
-| `claude/agents` | `~/.claude/` |
-| `pi/AGENTS.md` | `~/.claude/CLAUDE.md` |
+| `agents/pi/*.json`, `agents/pi/AGENTS.md` | `~/.pi/agent/` (`web-search.json` → `~/.pi/`) |
+| `agents/claude/agents` | `~/.claude/` |
+| `agents/pi/AGENTS.md` | `~/.claude/CLAUDE.md` |
 | `home/<path>` (every tracked file) | `~/<path>` (`./setup.sh home`, see [Shell and terminal](#shell-and-terminal)) |
 
 | Repo | Copied to (per user) |
 |------|----------------------|
-| `claude/settings.json` | `~/.claude/settings.json`, plus what bili and `claude plugin` add (its `ANTHROPIC_BASE_URL`/`DISABLE_AUTO_COMPACT` env, its hooks, `enabledPlugins`, `extraKnownMarketplaces`); those stay out of the repo |
-| `claude/bili.json` | `~/.config/billion-context/billion-context.json`, with this user's port |
+| `agents/claude/settings.json` | `~/.claude/settings.json`, plus what bili and `claude plugin` add (its `ANTHROPIC_BASE_URL`/`DISABLE_AUTO_COMPACT` env, its hooks, `enabledPlugins`, `extraKnownMarketplaces`); those stay out of the repo |
+| `agents/claude/bili.json` | `~/.config/billion-context/billion-context.json`, with this user's port |
 
-bili's proxy port is `claude.nativePort` in `claude/bili.json` (18790). Users
+bili's proxy port is `claude.nativePort` in `agents/claude/bili.json` (18790). Users
 sharing a host need different ports: `BILI_PORTS` at the top of `setup.sh`
 sets them (`umats` → 18791, `tsubu` on Windows → 18792).
 
-`claude/mcp.json` lists the MCP servers, `setup.sh` (top) the marketplaces and
+`agents/claude/mcp.json` lists the MCP servers, `setup.sh` (top) the marketplaces and
 plugins. bili (billion-context) is installed at its latest version and updates
-itself (`autoUpdate` in `claude/bili.json`).
+itself (`autoUpdate` in `agents/claude/bili.json`).
 
 | Memory | Where |
 |--------|-------|
@@ -30,10 +30,10 @@ itself (`autoUpdate` in `claude/bili.json`).
 | pi | `pi-memory`, `~/.pi/agent/memory` (not shared with Claude) |
 
 Telemetry is off: Claude via `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`
-and `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` in `claude/settings.json` `env`
+and `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` in `agents/claude/settings.json` `env`
 (`DISABLE_TELEMETRY` also turns off feature flags, so Remote Control may be
 unavailable); pi via `enableInstallTelemetry`/`enableAnalytics: false` in
-`pi/settings.json`.
+`agents/pi/settings.json`.
 
 ## Set up a system
 
@@ -46,7 +46,7 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
    `roles/ai-cli` role provides the LSP servers the Claude LSP plugins use.
    `~/.local/bin` must be on your login `PATH` (bili and basic-memory are
    installed there); `setup.sh` warns if it isn't.
-2. **Clone to `~/iac/dotfiles`.** (`claude/mcp.json` has an absolute
+2. **Clone to `~/iac/dotfiles`.** (`agents/claude/mcp.json` has an absolute
    `/home/tsubus/...` path for the rea server.)
    ```bash
    git clone git@gitlab.com:tsubus-root/misc/dotfiles.git ~/iac/dotfiles
@@ -91,7 +91,7 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
    ```
 7. **Verify:** `./setup.sh --check` exits 0 and `git status` is clean.
    (A checkout set up before settings were copies has bili's edits in
-   `claude/settings.json`: run `git checkout claude/settings.json claude/bili.json`
+   `agents/claude/settings.json`: run `git checkout agents/claude/settings.json agents/claude/bili.json`
    after the apply.)
 
 ## Shell and terminal
@@ -198,7 +198,7 @@ there too). The steps above apply, with these differences:
   (`attachExternal` only matters when a daemon is already listening).
 - **MCP:** servers with `"command": "npx"` are registered as `cmd /c npx ...`.
   `rea`'s jadx jar path is the Linux one, so its jadx tools are unavailable.
-- **herdr hook:** the SessionStart hook in `claude/settings.json` runs
+- **herdr hook:** the SessionStart hook in `agents/claude/settings.json` runs
   `herdr-agent-state.ps1` on Windows (`$OSTYPE` msys/cygwin) and the `.sh` elsewhere.
 - The LSP plugins install, but their language servers aren't provided
   (no `roles/ai-cli`), so they stay idle until you put the servers on `PATH`.
@@ -212,6 +212,32 @@ cd ~/iac/dotfiles && git pull
 ```
 
 After applying, a second `./setup.sh` run prints `0 changed`.
+
+### One-time: `pi/` and `claude/` moved under `agents/`
+
+Machines set up before this move migrate on their next `./setup.sh`: the links
+(`~/.pi/agent/*`, `~/.claude/agents`, `~/.claude/CLAUDE.md`) are re-pointed and the
+`dotfiles` marketplace is re-added from the new path (installed plugins stay).
+
+- Close pi/Claude sessions first. Between the pull and `./setup.sh` the links and the
+  marketplace point at paths that are gone, so run `./setup.sh` (all parts; `home` or `pi`
+  alone, also via `--deploy`, leaves links dangling) right away.
+- Untracked files in `pi/` or `claude/` (for example an agent created under
+  `claude/agents/`) keep the old dir and stop loading. Before pulling, check
+  `git status --short --ignored pi claude` and move anything there under `agents/`.
+- A local edit to `pi/settings.json` (pi writes through its link) makes a plain pull abort
+  with "local changes would be overwritten": `git stash && git pull && git stash pop`
+  puts the edit at `agents/pi/settings.json`.
+- The first run skips pi pruning once (`pi prune skipped: ... was not a link`), because
+  the settings link was dangling. The next run prunes normally.
+- `--deploy` to a target still on the old HEAD: the diff includes the rename, so the
+  `settings.json` exception doesn't apply and a local pi edit asks y/N. On `y` the edit goes
+  to the stash; `git stash pop` on the target lands it at `agents/pi/settings.json`.
+  `--deploy --check` only fast-forwards and checks, leaving the links dangling there:
+  deploy this commit without `--check`.
+- Windows is unverified: claude.exe may store `C:\...` as the marketplace path. After the
+  move run `./setup.sh --check` on the Windows host; `marketplace dotfiles` and the link
+  lines must be ok.
 
 ## Deploy to other machines
 
@@ -243,7 +269,7 @@ problems or skipped a target, else 0.
   or no input (stdin empty, e.g. `</dev/null` or cron; piped answers are read, one line
   per asked target), skips that target: the run still exits 0 (with `--check`, 2).
   Untracked files never count.
-- Edits pi makes to `pi/settings.json` don't count and are kept, unless `origin` changed
+- Edits pi makes to `agents/pi/settings.json` don't count and are kept, unless `origin` changed
   that file too; then you're asked like for any other change.
 - An untracked file where `origin` now has a tracked file makes that target fail;
   nothing is overwritten.

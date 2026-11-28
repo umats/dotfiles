@@ -6,7 +6,7 @@
 # ~/.mcp.json and user-written skills/commands/hooks/rules/output-styles are
 # removed through the claude CLI or moved (never deleted) to
 # ~/.local/state/dotfiles-setup/pruned-<timestamp>; --check only reports them.
-# The same goes for pi: npm packages and git clones that pi/settings.json doesn't
+# The same goes for pi: npm packages and git clones that agents/pi/settings.json doesn't
 # list, and extensions/skills/prompts in ~/.pi/agent.
 #
 # The `home` part links every file tracked under home/ to the same path in $HOME
@@ -156,15 +156,15 @@ fi
 
 REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
-BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in claude/bili.json)
-# bili's native proxy port per user (two users on one host can't share one); others use claude/bili.json's.
+BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in agents/claude/bili.json)
+# bili's native proxy port per user (two users on one host can't share one); others use agents/claude/bili.json's.
 # The NixOS bili-proxy user service reads this port from the bili config.
 # tsubu: Windows; 18790 there is the NixOS WSL distro's bili-proxy, forwarded to Windows localhost.
 declare -A BILI_PORTS=([umats]=18791 [tsubu]=18792)
 MARKETPLACES=(
   "claude-plugins-official|anthropics/claude-plugins-official"
   "ponytail|DietrichGebert/ponytail"
-  "dotfiles|$REPO/claude"
+  "dotfiles|$REPO/agents/claude"
 )
 PLUGINS=(
   superpowers@claude-plugins-official
@@ -215,7 +215,7 @@ if ((deploying)); then
 fi
 
 # Brings each target account up to origin's state: one ssh per target, run one at a time.
-# A target clone with local changes (tracked edits except pi/settings.json, unpushed
+# A target clone with local changes (tracked edits except agents/pi/settings.json, unpushed
 # commits) is listed and you're asked to overwrite them; no answer skips the target.
 # Never returns: exits 1 if any target failed, else 2 if any reported problems (or, with
 # --check, was skipped), else 0.
@@ -233,8 +233,8 @@ deploy() {
   # Single-quoted so $(...), $r, $? and "$@" expand on the target. No newlines: %q would emit $'...'.
   q_rel="$(printf %q "$rel")"
   guard='{ git rev-parse -q --verify "@{u}" >/dev/null || { echo "no upstream branch"; exit 1; }; }'
-  # The pathspec "$@" leaves pi/settings.json out unless origin changed it (pi edits that file itself).
-  spec='{ if git diff --quiet HEAD "@{u}" -- pi/settings.json; then set -- . ":(exclude)pi/settings.json"; else set -- .; fi; }'
+  # The pathspec "$@" leaves agents/pi/settings.json out unless origin changed it (pi edits that file itself).
+  spec='{ if git diff --quiet HEAD "@{u}" -- agents/pi/settings.json; then set -- . ":(exclude)agents/pi/settings.json"; else set -- .; fi; }'
   # rc 3 is reserved for "has local changes".
   # shellcheck disable=SC2016 # the remote shell expands these, not this one
   setup='{ ./setup.sh '"$(printf %q "$part")$flags"' || { r=$?; [ "$r" -eq 3 ] && r=1; exit "$r"; }; }'
@@ -541,9 +541,9 @@ link() {
 link_pi() {
   local f
   for f in AGENTS.md claude-bridge.json context-roll.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
-    link "$REPO/pi/$f" "$HOME/.pi/agent/$f"
+    link "$REPO/agents/pi/$f" "$HOME/.pi/agent/$f"
   done
-  link "$REPO/pi/web-search.json" "$HOME/.pi/web-search.json"
+  link "$REPO/agents/pi/web-search.json" "$HOME/.pi/web-search.json"
   if [[ -L $HOME/.pi/agent/agents && ! -e $HOME/.pi/agent/agents ]]; then
     echo "$HOME/.pi/agent/agents: warning: dangling link (known leftover), left alone"
   fi
@@ -551,8 +551,8 @@ link_pi() {
 
 link_claude() {
   settings_file
-  link "$REPO/claude/agents" "$HOME/.claude/agents"
-  link "$REPO/pi/AGENTS.md" "$HOME/.claude/CLAUDE.md"
+  link "$REPO/agents/claude/agents" "$HOME/.claude/agents"
+  link "$REPO/agents/pi/AGENTS.md" "$HOME/.claude/CLAUDE.md"
   bili_file
 }
 
@@ -618,7 +618,7 @@ stripped() { jq -S "$SETTINGS_JQ strip" "$1"; }
 settings_desired() {
   local m='{"env":{},"hooks":{}}'
   [[ -n $1 ]] && m="$(jq -c "$SETTINGS_JQ machine" "$1")"
-  jq --argjson m "$m" "$SETTINGS_JQ strip | with_machine(\$m)" "$REPO/claude/settings.json"
+  jq --argjson m "$m" "$SETTINGS_JQ strip | with_machine(\$m)" "$REPO/agents/claude/settings.json"
 }
 
 # Replaces DEST (a file or a link, never written through) with CONTENT.
@@ -637,14 +637,14 @@ write_file() {
 settings_restore() {
   local desired from="" bak
   json_object "$claude_settings" && from="$claude_settings"
-  desired="$(settings_desired "$from")" || die "$REPO/claude/settings.json: cannot build settings"
+  desired="$(settings_desired "$from")" || die "$REPO/agents/claude/settings.json: cannot build settings"
   bak="$(backup "$claude_settings")"
   write_file "$claude_settings" "$desired"
-  echo "$claude_settings: moved to $bak, rewritten from $REPO/claude/settings.json"
+  echo "$claude_settings: moved to $bak, rewritten from $REPO/agents/claude/settings.json"
 }
 
 settings_adopt() {
-  local src="$REPO/claude/settings.json" status content
+  local src="$REPO/agents/claude/settings.json" status content
   status="$(git -C "$REPO" status --porcelain -- "$src" 2>/dev/null)" || {
     echo "$claude_settings: not adopted: cannot check $src with git"
     return 1
@@ -663,7 +663,7 @@ settings_adopt() {
 
 # ~/.claude/settings.json is a per-user copy of the repo file plus what bili and the claude CLI add.
 settings_file() {
-  local dest="$claude_settings" src="$REPO/claude/settings.json" answer=s desired from=""
+  local dest="$claude_settings" src="$REPO/agents/claude/settings.json" answer=s desired from=""
   json_object "$src" || die "$src: not a JSON object"
   if [[ -L $dest ]]; then
     if ((check)); then
@@ -714,7 +714,7 @@ settings_file() {
   fi
 }
 
-bili_port="$(jq -r '.claude.nativePort // 18790' "$REPO/claude/bili.json")" || die "claude/bili.json: invalid JSON"
+bili_port="$(jq -r '.claude.nativePort // 18790' "$REPO/agents/claude/bili.json")" || die "agents/claude/bili.json: invalid JSON"
 user="$(id -un)"
 [[ -n ${BILI_PORTS[$user]:-} ]] && bili_port="${BILI_PORTS[$user]}"
 
@@ -739,7 +739,7 @@ bili_service() {
 
 # The bili config is the repo's with this user's port.
 bili_file() {
-  local dest="$bili_config" src="$REPO/claude/bili.json" desired bak="" note=""
+  local dest="$bili_config" src="$REPO/agents/claude/bili.json" desired bak="" note=""
   desired="$(jq --argjson p "$bili_port" '.claude.nativePort = $p' "$src")" || die "$src: invalid JSON"
   if [[ -f $dest && ! -L $dest ]] && jq -e --argjson d "$desired" '. == $d' "$dest" >/dev/null 2>&1; then
     extra_ok "$dest"
@@ -786,7 +786,7 @@ expanded_mcp() {
     | if $win == 1 then
         map_values(if .command == "npx" then .args = ["/c", "npx"] + (.args // []) | .command = "cmd" else . end)
       else . end' \
-    "$REPO/claude/mcp.json"
+    "$REPO/agents/claude/mcp.json"
 }
 
 # Prints the registered config of server NAME (empty if none).
@@ -816,8 +816,16 @@ extra_done() {
   echo "$1: $2"
 }
 
+# marketplace_points_at NAME DIR JSON: is NAME's listed .path the same directory as DIR?
+# Leaves the listed path in marketplace_path (a local of the caller) for messages.
+marketplace_points_at() {
+  marketplace_path="$(jq -r --arg n "$1" '.[] | select(.name == $n) | .path // ""' <<<"$3")"
+  if ((windows)) && [[ -n $marketplace_path ]]; then marketplace_path="$(cygpath -u "$marketplace_path")"; fi
+  [[ $marketplace_path -ef $2 ]]
+}
+
 claude_extras() {
-  local name desired current mcp_all marketplace_list plugin_json plugin_list plugin_enabled entry id source
+  local name desired current mcp_all marketplace_list plugin_json plugin_list plugin_enabled entry id source marketplace_path
 
   if bili_ready; then
     extra_ok "bili"
@@ -828,7 +836,7 @@ claude_extras() {
     extra_done "bili" "installed claude integration"
   fi
 
-  if jq -e 'has("basic-memory")' "$REPO/claude/mcp.json" >/dev/null 2>&1; then
+  if jq -e 'has("basic-memory")' "$REPO/agents/claude/mcp.json" >/dev/null 2>&1; then
     if command -v basic-memory >/dev/null 2>&1; then
       extra_ok "basic-memory"
     elif ((check)); then
@@ -850,20 +858,34 @@ claude_extras() {
     elif mcp_matches "$desired" "$current"; then
       extra_ok "mcp $name"
     elif ((check)); then
-      extra_problem "mcp $name" "registered config differs from claude/mcp.json"
+      extra_problem "mcp $name" "registered config differs from agents/claude/mcp.json"
     else
       claude mcp remove --scope user "$name" </dev/null
       claude mcp add-json --scope user "$name" "$desired" </dev/null
       extra_done "mcp $name" "re-registered with changed config"
     fi
-  done < <(jq -r 'keys[]' "$REPO/claude/mcp.json")
+  done < <(jq -r 'keys[]' "$REPO/agents/claude/mcp.json")
 
   marketplace_list="$(claude plugin marketplace list --json </dev/null)"
   for entry in "${MARKETPLACES[@]}"; do
     name="${entry%%|*}"
     source="${entry#*|}"
     if jq -e --arg n "$name" 'any(.[]; .name == $n)' <<<"$marketplace_list" >/dev/null; then
-      extra_ok "marketplace $name"
+      if [[ $source != /* ]] || marketplace_points_at "$name" "$source" "$marketplace_list"; then
+        extra_ok "marketplace $name"
+      elif ((check)); then
+        extra_problem "marketplace $name" "points at $marketplace_path, want $source"
+      else
+        # add over an existing name re-points it in place; installed plugins stay
+        claude plugin marketplace add "$source" </dev/null
+        marketplace_list="$(claude plugin marketplace list --json </dev/null)"
+        if marketplace_points_at "$name" "$source" "$marketplace_list"; then
+          extra_done "marketplace $name" "re-pointed to $source"
+        else
+          left=$((left + 1))
+          echo "warning: marketplace $name: still points at $marketplace_path after add, want $source; left alone"
+        fi
+      fi
     elif ((check)); then
       extra_problem "marketplace $name" "not added"
     else
@@ -1058,7 +1080,7 @@ prune_marketplaces() {
 prune_mcp() {
   local name project declared
   [[ -f $claude_json ]] || return 0
-  declared="$(jq -r 'keys[]' "$REPO/claude/mcp.json")"$'\nbili'
+  declared="$(jq -r 'keys[]' "$REPO/agents/claude/mcp.json")"$'\nbili'
   while IFS= read -r name; do
     grep -Fxq -- "$name" <<<"$declared" && continue
     if ((check)); then
@@ -1107,7 +1129,7 @@ keep_glob_matches() {
 claude_file_kept() {
   local dir="$1" name="$2"
   keep_glob_matches "$dir/$name" "${KEEP_FILES[@]}" && return 0
-  [[ $dir == hooks ]] && grep -Fqs -- ".claude/hooks/$name" "$REPO/claude/settings.json"
+  [[ $dir == hooks ]] && grep -Fqs -- ".claude/hooks/$name" "$REPO/agents/claude/settings.json"
 }
 
 prune_claude_files() {
@@ -1153,7 +1175,7 @@ claude_prune() {
 
 # --- pi prune ------------------------------------------------------------------
 
-# Reads .packages of pi/settings.json into pi_npm_declared / pi_git_declared (one name or
+# Reads .packages of agents/pi/settings.json into pi_npm_declared / pi_git_declared (one name or
 # host/path per line); pi_npm_ok / pi_git_ok become 0 if an entry can't be classified.
 parse_pi_packages() {
   local source
@@ -1161,8 +1183,8 @@ parse_pi_packages() {
   pi_git_declared=""
   pi_npm_ok=1
   pi_git_ok=1
-  jq -e '(.packages // []) | type == "array"' "$REPO/pi/settings.json" >/dev/null 2>&1 \
-    || die "$REPO/pi/settings.json: cannot read .packages"
+  jq -e '(.packages // []) | type == "array"' "$REPO/agents/pi/settings.json" >/dev/null 2>&1 \
+    || die "$REPO/agents/pi/settings.json: cannot read .packages"
   while IFS= read -r source; do
     if [[ $source =~ \.(tgz|tar\.gz)$ ]]; then
       pi_npm_ok=0 # a tarball's package name isn't in its file name
@@ -1176,7 +1198,7 @@ parse_pi_packages() {
     else
       pi_git_ok=0
     fi
-  done < <(jq -r '(.packages // [])[] | if type == "object" then (.source // "") else . end' "$REPO/pi/settings.json")
+  done < <(jq -r '(.packages // [])[] | if type == "object" then (.source // "") else . end' "$REPO/agents/pi/settings.json")
 }
 
 prune_pi_npm() {
@@ -1187,7 +1209,7 @@ prune_pi_npm() {
   fi
   [[ -f $dir/package.json ]] || return 0
   if ((!pi_npm_ok)); then
-    echo "warning: pi npm pruning skipped: an npm: entry in pi/settings.json is not [@scope/]name[@version]"
+    echo "warning: pi npm pruning skipped: an npm: entry in agents/pi/settings.json is not [@scope/]name[@version]"
     return 0
   fi
   names="$(jq -r '.dependencies // {} | keys[]' "$dir/package.json")" || {
@@ -1229,7 +1251,7 @@ prune_pi_git() {
   fi
   [[ -d $base ]] || return 0
   if ((!pi_git_ok)); then
-    echo "warning: pi git pruning skipped: a pi/settings.json package is neither npm: nor git:<host>/<path>"
+    echo "warning: pi git pruning skipped: a package in agents/pi/settings.json is neither npm: nor git:<host>/<path>"
     return 0
   fi
   while IFS= read -r root; do
@@ -1278,7 +1300,7 @@ prune_pi_files() {
 # SETTINGS_STATE is the link_state of ~/.pi/agent/settings.json before link_pi.
 pi_prune() {
   if ((!check)) && [[ $1 != ok ]]; then
-    echo "warning: pi prune skipped: $HOME/.pi/agent/settings.json was not a link to the repo, so it may list packages not in pi/settings.json"
+    echo "warning: pi prune skipped: $HOME/.pi/agent/settings.json was not a link to the repo, so it may list packages not in agents/pi/settings.json"
     return 0
   fi
   parse_pi_packages
@@ -1293,7 +1315,7 @@ install_tools() {
     changed=$((changed + 1))
     echo "bili: installed $BILI_PACKAGE"
   fi
-  if jq -e 'has("basic-memory")' "$REPO/claude/mcp.json" >/dev/null 2>&1 && ! command -v basic-memory >/dev/null 2>&1; then
+  if jq -e 'has("basic-memory")' "$REPO/agents/claude/mcp.json" >/dev/null 2>&1 && ! command -v basic-memory >/dev/null 2>&1; then
     uv tool install --managed-python basic-memory </dev/null || die "uv tool install of basic-memory failed"
     changed=$((changed + 1))
     echo "basic-memory: installed"
@@ -1365,7 +1387,7 @@ zsh_plugins() {
 # --- run -----------------------------------------------------------------------
 
 ((do_claude && !check)) && install_tools
-((do_pi)) && pi_settings_state="$(link_state "$REPO/pi/settings.json" "$HOME/.pi/agent/settings.json")"
+((do_pi)) && pi_settings_state="$(link_state "$REPO/agents/pi/settings.json" "$HOME/.pi/agent/settings.json")"
 ((do_pi)) && link_pi
 ((do_pi)) && pi_prune "$pi_settings_state"
 ((do_claude)) && link_claude

@@ -48,7 +48,12 @@ case "$1 ${2:-}" in
       list) cat "$S/marketplaces.json" ;;
       add)
         case "$4" in */claude) name=dotfiles ;; *) name=${4##*/} ;; esac
-        file=$S/marketplaces.json edit --arg n "$name" --arg s "$4" '. + [{name:$n,source:$s}]' "$S/marketplaces.json" ;;
+        if [[ $4 == /* ]]; then
+          [[ ${STUB_IGNORE_ADD:-} == 1 ]] && exit 0
+          file=$S/marketplaces.json edit --arg n "$name" --arg s "$4" 'map(select(.name != $n)) + [{name:$n,source:"directory",path:$s}]' "$S/marketplaces.json"
+        else
+          file=$S/marketplaces.json edit --arg n "$name" --arg s "$4" '. + [{name:$n,source:$s}]' "$S/marketplaces.json"
+        fi ;;
       remove)
         [[ ${STUB_IGNORE_REMOVE:-} == 1 ]] && exit 0
         file=$S/marketplaces.json edit --arg n "$4" 'map(select(.name != $n))' "$S/marketplaces.json" ;;
@@ -198,17 +203,17 @@ new_env() {
   TPATH="$STUB:$T/tools"
 
   REPOX="$T/repo"
-  mkdir -p "$REPOX/pi" "$REPOX/claude/agents" "$REPOX/home/.config/app"
+  mkdir -p "$REPOX/agents/pi" "$REPOX/agents/claude/agents" "$REPOX/home/.config/app"
   cp "$SOURCE_REPO/setup.sh" "$REPOX/setup.sh" || fail "cannot copy setup.sh"
   local f
   for f in AGENTS.md claude-bridge.json context-roll.json mcp.json model-aliases.json pi-vcc-config.json settings.json web-search.json; do
-    echo "pi $f" >"$REPOX/pi/$f"
+    echo "pi $f" >"$REPOX/agents/pi/$f"
   done
-  echo '{"packages":[]}' >"$REPOX/pi/settings.json"
-  echo '{"env":{"DISABLE_TELEMETRY":"1"}}' >"$REPOX/claude/settings.json"
-  echo '{"claude":{"nativePort":18790}}' >"$REPOX/claude/bili.json"
-  echo '{"rea":{"command":"~/bin/rea"},"basic-memory":{"command":"basic-memory","args":["mcp"]}}' >"$REPOX/claude/mcp.json"
-  echo "agent" >"$REPOX/claude/agents/a.md"
+  echo '{"packages":[]}' >"$REPOX/agents/pi/settings.json"
+  echo '{"env":{"DISABLE_TELEMETRY":"1"}}' >"$REPOX/agents/claude/settings.json"
+  echo '{"claude":{"nativePort":18790}}' >"$REPOX/agents/claude/bili.json"
+  echo '{"rea":{"command":"~/bin/rea"},"basic-memory":{"command":"basic-memory","args":["mcp"]}}' >"$REPOX/agents/claude/mcp.json"
+  echo "agent" >"$REPOX/agents/claude/agents/a.md"
   echo "zshrc" >"$REPOX/home/.zshrc"
   echo "conf" >"$REPOX/home/.config/app/conf"
   git -C "$REPOX" -c init.defaultBranch=main init -q
@@ -232,11 +237,11 @@ assert_link_to() { [[ -L $1 && "$(readlink -f "$1")" == "$(readlink -f "$2")" ]]
 ALL_LINKS() {
   local f
   for f in AGENTS.md claude-bridge.json context-roll.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
-    echo "$HOME/.pi/agent/$f $REPOX/pi/$f"
+    echo "$HOME/.pi/agent/$f $REPOX/agents/pi/$f"
   done
-  echo "$HOME/.pi/web-search.json $REPOX/pi/web-search.json"
-  echo "$HOME/.claude/agents $REPOX/claude/agents"
-  echo "$HOME/.claude/CLAUDE.md $REPOX/pi/AGENTS.md"
+  echo "$HOME/.pi/web-search.json $REPOX/agents/pi/web-search.json"
+  echo "$HOME/.claude/agents $REPOX/agents/claude/agents"
+  echo "$HOME/.claude/CLAUDE.md $REPOX/agents/pi/AGENTS.md"
   echo "$HOME/.zshrc $REPOX/home/.zshrc"
   echo "$HOME/.config/app/conf $REPOX/home/.config/app/conf"
 }
@@ -292,7 +297,7 @@ test_link_to_dir_replaced() {
   ln -s "$T/other" "$HOME/.claude/agents"
   run_setup all
   assert_rc 0
-  assert_link_to "$HOME/.claude/agents" "$REPOX/claude/agents"
+  assert_link_to "$HOME/.claude/agents" "$REPOX/agents/claude/agents"
   [[ -z "$(ls -A "$T/other")" ]] || fail "old target was written to"
 }
 
@@ -323,9 +328,9 @@ test_settings_link_migrated_keeping_bili_parts() {
   settle
   local s="$HOME/.claude/settings.json" before
   before="$(jq -S . "$s")"
-  cp "$s" "$REPOX/claude/settings.json"
+  cp "$s" "$REPOX/agents/claude/settings.json"
   cp "$s" "$T/repo-copy"
-  ln -sfn "$REPOX/claude/settings.json" "$s"
+  ln -sfn "$REPOX/agents/claude/settings.json" "$s"
   run_setup all --check
   assert_rc 2
   assert_out 'is a link (setup.sh converts it to a copy)'
@@ -335,9 +340,9 @@ test_settings_link_migrated_keeping_bili_parts() {
   assert_out 'link replaced by a copy'
   [[ -f $s && ! -L $s ]] || fail "still a link"
   [[ "$(jq -S . "$s")" == "$before" ]] || fail "bili/plugin parts lost: $(cat "$s")"
-  cmp -s "$T/repo-copy" "$REPOX/claude/settings.json" || fail "repo file written"
+  cmp -s "$T/repo-copy" "$REPOX/agents/claude/settings.json" || fail "repo file written"
   ! grep -q '^bili ' "$HOME/calls.log" || fail "bili reinstalled"
-  git -C "$REPOX" checkout -q claude/settings.json
+  git -C "$REPOX" checkout -q agents/claude/settings.json
   run_setup all
   assert_rc 0
   assert_out '0 changed'
@@ -359,7 +364,7 @@ test_settings_local_edit_restored_or_adopted() {
   jq '.theme = "light"' "$s" >"$tmp" && cp "$tmp" "$s"
   ANSWER=a run_setup all --check
   assert_rc 0
-  jq -e '.theme == "light" and .env == {"DISABLE_TELEMETRY":"1"} and (has("enabledPlugins") | not) and (has("hooks") | not)' "$REPOX/claude/settings.json" >/dev/null || fail "adopted wrong: $(cat "$REPOX/claude/settings.json")"
+  jq -e '.theme == "light" and .env == {"DISABLE_TELEMETRY":"1"} and (has("enabledPlugins") | not) and (has("hooks") | not)' "$REPOX/agents/claude/settings.json" >/dev/null || fail "adopted wrong: $(cat "$REPOX/agents/claude/settings.json")"
 }
 
 test_settings_invalid_json_rewritten() {
@@ -389,14 +394,14 @@ test_bili_port_per_user() {
   [[ "$(jq '.hooks.SessionStart | length' "$HOME/.claude/settings.json")" == 1 ]] || fail "bili hooks duplicated"
   run_setup all
   assert_out '0 changed'
-  [[ "$(jq '.claude.nativePort' "$REPOX/claude/bili.json")" == 18790 ]] || fail "repo bili.json changed"
+  [[ "$(jq '.claude.nativePort' "$REPOX/agents/claude/bili.json")" == 18790 ]] || fail "repo bili.json changed"
 }
 
 test_mcp_changed_config_reapplied() {
   new_env
   run_setup all
   assert_rc 0
-  echo '{"rea":{"command":"~/bin/rea2"}}' >"$REPOX/claude/mcp.json"
+  echo '{"rea":{"command":"~/bin/rea2"}}' >"$REPOX/agents/claude/mcp.json"
   : >"$HOME/calls.log"
   run_setup all
   assert_rc 0
@@ -439,17 +444,17 @@ test_check_adopt() {
   run_setup all
   replace_with_plain_file
   ANSWER=a run_setup all --check
-  [[ "$(cat "$REPOX/pi/AGENTS.md")" == edited ]] || fail "repo src not updated: $(cat "$T/out")"
-  assert_link_to "$HOME/.claude/CLAUDE.md" "$REPOX/pi/AGENTS.md"
+  [[ "$(cat "$REPOX/agents/pi/AGENTS.md")" == edited ]] || fail "repo src not updated: $(cat "$T/out")"
+  assert_link_to "$HOME/.claude/CLAUDE.md" "$REPOX/agents/pi/AGENTS.md"
 }
 
 test_check_adopt_refuses_dirty_src() {
   new_env
   run_setup all
-  echo dirty >"$REPOX/pi/AGENTS.md"
+  echo dirty >"$REPOX/agents/pi/AGENTS.md"
   replace_with_plain_file
   ANSWER=a run_setup all --check
-  [[ "$(cat "$REPOX/pi/AGENTS.md")" == dirty ]] || fail "dirty src overwritten"
+  [[ "$(cat "$REPOX/agents/pi/AGENTS.md")" == dirty ]] || fail "dirty src overwritten"
   [[ ! -L $HOME/.claude/CLAUDE.md ]] || fail "dest was relinked"
   assert_out 'uncommitted'
 }
@@ -457,10 +462,10 @@ test_check_adopt_refuses_dirty_src() {
 test_check_adopt_refuses_untracked_src() {
   new_env
   run_setup all
-  git -C "$REPOX" rm -q --cached pi/AGENTS.md
+  git -C "$REPOX" rm -q --cached agents/pi/AGENTS.md
   replace_with_plain_file
   ANSWER=a run_setup all --check
-  [[ "$(cat "$REPOX/pi/AGENTS.md")" == "pi AGENTS.md" ]] || fail "untracked src overwritten"
+  [[ "$(cat "$REPOX/agents/pi/AGENTS.md")" == "pi AGENTS.md" ]] || fail "untracked src overwritten"
   [[ ! -L $HOME/.claude/CLAUDE.md ]] || fail "dest was relinked"
   assert_out 'uncommitted'
 }
@@ -470,9 +475,9 @@ test_check_adopt_copy_failure() {
   [[ $(id -u) != 0 ]] || fail "cannot test write permission as root"
   run_setup all
   replace_with_plain_file
-  chmod a-w "$REPOX/pi" "$REPOX/pi/AGENTS.md"
+  chmod a-w "$REPOX/agents/pi" "$REPOX/agents/pi/AGENTS.md"
   ANSWER=a run_setup all --check
-  chmod u+w "$REPOX/pi" "$REPOX/pi/AGENTS.md"
+  chmod u+w "$REPOX/agents/pi" "$REPOX/agents/pi/AGENTS.md"
   assert_rc 2
   [[ ! -L $HOME/.claude/CLAUDE.md && "$(cat "$HOME/.claude/CLAUDE.md")" == edited ]] || fail "plain file was lost"
   assert_out 'not adopted'
@@ -487,7 +492,7 @@ test_real_dir_backed_up() {
   local b
   b=("$HOME"/.claude/agents.bak-*)
   [[ "$(cat "${b[0]}/f")" == keep ]] || fail "dir not backed up"
-  assert_link_to "$HOME/.claude/agents" "$REPOX/claude/agents"
+  assert_link_to "$HOME/.claude/agents" "$REPOX/agents/claude/agents"
 }
 
 test_new_machine_no_claude_json() {
@@ -524,7 +529,7 @@ test_check_restore() {
   run_setup all
   replace_with_plain_file
   ANSWER=r run_setup all --check
-  assert_link_to "$HOME/.claude/CLAUDE.md" "$REPOX/pi/AGENTS.md"
+  assert_link_to "$HOME/.claude/CLAUDE.md" "$REPOX/agents/pi/AGENTS.md"
   local b
   b=("$HOME"/.claude/CLAUDE.md.bak-*)
   [[ "$(cat "${b[0]}")" == edited ]] || fail "backup lacks plain file content"
@@ -546,7 +551,7 @@ test_runs_from_other_cwd() {
   mkdir -p "$HOME/linkdir"
   ln -s "$REPOX/setup.sh" "$HOME/linkdir/setup.sh"
   (cd / && PATH="$TPATH" "$HOME/linkdir/setup.sh" pi </dev/null >"$T/out" 2>&1) || fail "failed: $(cat "$T/out")"
-  assert_link_to "$HOME/.pi/agent/AGENTS.md" "$REPOX/pi/AGENTS.md"
+  assert_link_to "$HOME/.pi/agent/AGENTS.md" "$REPOX/agents/pi/AGENTS.md"
 }
 
 test_pi_only_touches_pi() {
@@ -555,7 +560,7 @@ test_pi_only_touches_pi() {
   assert_rc 0
   [[ ! -e $HOME/.claude && ! -e $HOME/.config && ! -e $HOME/.claude.json ]] || fail "claude files created"
   [[ ! -f $HOME/calls.log ]] || ! grep -Eq '^(claude|bili|npm|uv) ' "$HOME/calls.log" || fail "claude tools called"
-  assert_link_to "$HOME/.pi/agent/settings.json" "$REPOX/pi/settings.json"
+  assert_link_to "$HOME/.pi/agent/settings.json" "$REPOX/agents/pi/settings.json"
 }
 
 test_basic_memory_installed_once() {
@@ -899,7 +904,7 @@ test_prune_keeps_hooks_referenced_by_repo_settings() {
   mkdir -p "$HOME/.claude/hooks"
   echo a >"$HOME/.claude/hooks/new.sh"
   echo b >"$HOME/.claude/hooks/other.sh"
-  echo "{\"hooks\":{\"x\":\"bash '$HOME/.claude/hooks/new.sh'\"}}" >"$REPOX/claude/settings.json"
+  echo "{\"hooks\":{\"x\":\"bash '$HOME/.claude/hooks/new.sh'\"}}" >"$REPOX/agents/claude/settings.json"
   run_setup all
   assert_rc 0
   [[ -f $HOME/.claude/hooks/new.sh ]] || fail "referenced hook was moved"
@@ -1004,9 +1009,9 @@ test_prune_claude_dirs_moved_and_kept() {
 
 # --- pi prune tests ---------------------------------------------------------
 
-# set_pi_packages JSON_ARRAY: sets .packages in the repo's pi/settings.json.
+# set_pi_packages JSON_ARRAY: sets .packages in the repo's agents/pi/settings.json.
 set_pi_packages() {
-  echo "{\"packages\":$1}" >"$REPOX/pi/settings.json"
+  echo "{\"packages\":$1}" >"$REPOX/agents/pi/settings.json"
 }
 
 # add_pi_npm_dep NAME: records a dependency and its node_modules dir.
@@ -1237,7 +1242,7 @@ test_pi_prune_skipped_when_settings_was_plain_file() {
   echo '{"packages":["npm:extra"]}' >"$HOME/.pi/agent/settings.json"
   run_setup pi
   assert_rc 0
-  assert_link_to "$HOME/.pi/agent/settings.json" "$REPOX/pi/settings.json"
+  assert_link_to "$HOME/.pi/agent/settings.json" "$REPOX/agents/pi/settings.json"
   assert_out 'warning: pi prune skipped'
   assert_no_npm_removals
   [[ -d $HOME/.pi/agent/git/github.com/a/b ]] || fail "clone moved"
@@ -1247,7 +1252,7 @@ test_pi_prune_skipped_when_settings_was_plain_file() {
 }
 
 test_bili_proxy_service() {
-  jq -e '.native.attachExternal == true' "$SOURCE_REPO/claude/bili.json" >/dev/null || fail "repo bili.json lacks native.attachExternal"
+  jq -e '.native.attachExternal == true' "$SOURCE_REPO/agents/claude/bili.json" >/dev/null || fail "repo bili.json lacks native.attachExternal"
   new_env
   export STUB_BILI_UNIT=1
   run_setup claude
@@ -1620,12 +1625,12 @@ test_deploy_pi_settings_edit_is_kept_silently() {
   deploy_env
   run_deploy home --deploy a@h1
   local clone="$T/remote/a@h1/iac/dotfiles"
-  echo '{"packages":["x"]}' >"$clone/pi/settings.json"
+  echo '{"packages":["x"]}' >"$clone/agents/pi/settings.json"
   push_to_origin home/.extra
   run_deploy home --deploy a@h1
   assert_rc 0
   assert_out 'a@h1: ok'
-  grep -Fq '"x"' "$clone/pi/settings.json" || fail "pi edit lost"
+  grep -Fq '"x"' "$clone/agents/pi/settings.json" || fail "pi edit lost"
   [[ -L $T/remote/a@h1/.extra ]] || fail "not updated"
 }
 
@@ -1633,15 +1638,15 @@ test_deploy_pi_settings_changed_on_both_sides_asks() {
   deploy_env
   run_deploy home --deploy a@h1
   local clone="$T/remote/a@h1/iac/dotfiles"
-  echo '{"packages":["x"]}' >"$clone/pi/settings.json"
-  push_to_origin pi/settings.json
+  echo '{"packages":["x"]}' >"$clone/agents/pi/settings.json"
+  push_to_origin agents/pi/settings.json
   run_deploy home --deploy a@h1
   assert_rc 0
   assert_out 'a@h1: skipped'
   ANSWER=y run_deploy home --deploy a@h1
   assert_rc 0
   assert_out 'a@h1: ok'
-  [[ "$(cat "$clone/pi/settings.json")" == x ]] || fail "not origin's file"
+  [[ "$(cat "$clone/agents/pi/settings.json")" == x ]] || fail "not origin's file"
   [[ -n "$(git -C "$clone" stash list)" ]] || fail "edit not stashed"
 }
 
@@ -1650,13 +1655,13 @@ test_deploy_reset_keeps_pi_settings_edit() {
   run_deploy home --deploy a@h1
   local clone="$T/remote/a@h1/iac/dotfiles"
   commit_on_target "$clone"
-  echo '{"packages":["x"]}' >"$clone/pi/settings.json"
+  echo '{"packages":["x"]}' >"$clone/agents/pi/settings.json"
   push_to_origin home/.extra
   ANSWER=y run_deploy home --deploy a@h1
   assert_rc 0
   assert_out 'a@h1: ok'
   [[ "$(git -C "$clone" rev-parse HEAD)" == "$(origin_head)" ]] || fail "not reset to origin"
-  grep -Fq '"x"' "$clone/pi/settings.json" || fail "pi edit lost"
+  grep -Fq '"x"' "$clone/agents/pi/settings.json" || fail "pi edit lost"
 }
 
 test_deploy_untracked_file_in_the_way_fails_safely() {
@@ -1929,6 +1934,78 @@ test_deps_rejects_flags() {
   run_setup deps --check
   assert_rc 1
   assert_out "usage: setup.sh deps"
+}
+
+# set_marketplace_path NAME PATH: points the stub's NAME marketplace at PATH.
+set_marketplace_path() {
+  local tmp
+  tmp=$(mktemp)
+  jq --arg n "$1" --arg p "$2" 'map(if .name == $n then .path = $p else . end)' "$HOME/.stub/marketplaces.json" >"$tmp" && mv "$tmp" "$HOME/.stub/marketplaces.json"
+  rm -f "$tmp"
+}
+
+test_marketplace_path_changed_readded() {
+  settle
+  set_marketplace_path dotfiles "$T/gone/claude"
+  run_setup claude
+  assert_rc 0
+  assert_out 'marketplace dotfiles: re-pointed to'
+  grep -Fxq "claude plugin marketplace add $REPOX/agents/claude" "$HOME/calls.log" || fail "no add call: $(cat "$HOME/calls.log")"
+  ! grep -Fq 'claude plugin marketplace remove' "$HOME/calls.log" || fail "marketplace removed"
+  ! grep -Fq 'claude plugin install' "$HOME/calls.log" || fail "plugin reinstalled: $(cat "$HOME/calls.log")"
+  jq -e '.[] | select(.id == "html-lsp@dotfiles" and .enabled)' "$HOME/.stub/plugins.json" >/dev/null || fail "html-lsp not enabled"
+  jq -e '.[] | select(.id == "tsubus-agent-skills@dotfiles" and .enabled)' "$HOME/.stub/plugins.json" >/dev/null || fail "tsubus-agent-skills not enabled"
+}
+
+test_marketplace_same_dir_other_spelling_ok() {
+  settle
+  set_marketplace_path dotfiles "$REPOX/agents/claude/."
+  run_setup claude
+  assert_rc 0
+  assert_out 'marketplace dotfiles: ok'
+  ! grep -Fq 'claude plugin marketplace add' "$HOME/calls.log" || fail "add called: $(cat "$HOME/calls.log")"
+}
+
+test_marketplace_path_changed_check() {
+  settle
+  set_marketplace_path dotfiles "$T/gone/claude"
+  run_setup claude --check
+  assert_rc 2
+  assert_out "marketplace dotfiles: points at $T/gone/claude, want $REPOX/agents/claude"
+  ! grep -Eq 'claude plugin marketplace (add|remove)' "$HOME/calls.log" || fail "check changed things: $(cat "$HOME/calls.log")"
+}
+
+test_marketplace_readd_ignored_left_alone() {
+  settle
+  set_marketplace_path dotfiles "$T/gone/claude"
+  STUB_IGNORE_ADD=1 run_setup claude
+  assert_rc 0
+  assert_out "warning: marketplace dotfiles: still points at $T/gone/claude after add, want $REPOX/agents/claude; left alone"
+  assert_out '1 left alone'
+  run_setup claude --check
+  assert_rc 2
+  assert_out "marketplace dotfiles: points at $T/gone/claude"
+}
+
+test_old_repo_links_migrated() {
+  new_env
+  local dest src old
+  while read -r dest src; do
+    case "$src" in
+      "$REPOX"/agents/*) old="$REPOX/${src#"$REPOX"/agents/}" ;;
+      *) continue ;;
+    esac
+    mkdir -p "$(dirname "$dest")"
+    ln -s "$old" "$dest"
+  done < <(ALL_LINKS)
+  run_setup all
+  assert_rc 0
+  while read -r dest src; do assert_link_to "$dest" "$src"; done < <(ALL_LINKS)
+  assert_out 'warning: pi prune skipped'
+  run_setup all
+  assert_rc 0
+  ! grep -Fq 'pi prune skipped' "$T/out" || fail "warning repeated: $(cat "$T/out")"
+  assert_out '0 changed'
 }
 
 # --- runner -----------------------------------------------------------------
