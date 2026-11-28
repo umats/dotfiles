@@ -105,7 +105,7 @@ is on `PATH`, clones the zsh plugins. `setup.sh` (no argument) includes it.
 | `home/.peco/config.json` | `~/.peco/config.json` |
 | `home/.config/ghostty/config` | `~/.config/ghostty/config` |
 | `home/.config/wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` |
-| `home/.config/zed/*` (when added) | `~/.config/zed/` (Windows: `%APPDATA%\Zed\`) |
+| `home/.config/zed/*` (settings incl. extensions to install) | `~/.config/zed/` (Windows: `%APPDATA%\Zed\`) |
 | `home/.vimrc` (when added) | `~/.vimrc` |
 
 Binaries (zsh, ghostty, wezterm, peco, eza, ...) come from your

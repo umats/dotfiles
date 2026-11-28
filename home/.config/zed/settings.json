@@ -1,0 +1,99 @@
+// Zed settings
+//
+// For information on how to configure Zed, see the Zed
+// documentation: https://zed.dev/docs/configuring-zed
+//
+// To see all of Zed's default settings without changing your
+// custom settings, run `zed: open default settings` from the
+// command palette (cmd-shift-p / ctrl-shift-p)
+{
+  "auto_install_extensions": {
+    "ansible": true,
+    "assembly": true,
+    "colored-zed-icons-theme": true,
+    "csharp": true,
+    "dart": true,
+    "dockerfile": true,
+    "flutter-snippets": true,
+    "git-firefly": true,
+    "go-snippets": true,
+    "golangci-lint": true,
+    "helm": true,
+    "html": true,
+    "ini": true,
+    "java": true,
+    "jetbrains-new-ui-icons": true,
+    "kotlin": true,
+    "latex": true,
+    "lua": true,
+    "make": true,
+    "nix": true,
+    "nvim-nightfox": true,
+    "one-dark-pro": true,
+    "php": true,
+    "powershell": true,
+    "python-snippets": true,
+    "rainbow-csv": true,
+    "sql": true,
+    "taskfile": true,
+    "terraform": true,
+    "tokyo-night": true,
+    "toml": true,
+    "xml": true,
+  },
+  "project_panel": {
+    "dock": "left"
+  },
+  "outline_panel": {
+    "dock": "left"
+  },
+  "collaboration_panel": {
+    "dock": "left"
+  },
+  "git_panel": {
+    "dock": "right"
+  },
+  "agent": {
+    "dock": "right",
+    "commit_message_instructions": "You are an expert at writing Git commits. Your job is to write a short clear commit message that summarizes the changes.\n\nIf you can accurately express the change in just the subject line, don't include anything in the message body. Only use the body when it is providing *useful* information.\n\nDon't repeat information from the subject line in the message body.\n\nOnly return the commit message in your response. Do not include any additional meta-commentary about the task. Do not include the raw diff output in the commit message. Do not co-author or add any AI information.\n\nFollow good Git style:\n\n- Separate the subject from the body with a blank line\n- Try to limit the subject line to 50 characters\n- Capitalize the subject line\n- Do not end the subject line with any punctuation\n- Use the imperative mood in the subject line\n- Wrap the body at 72 characters\n- Keep the body short and concise (omit it entirely if not useful)",
+    "default_model": {
+      "provider": "zed.dev",
+      "model": "claude-sonnet-4-6",
+      "enable_thinking": true,
+      "effort": "medium"
+    },
+    "favorite_models": [],
+    "model_parameters": []
+  },
+  "agent_servers": {
+    "kimi": {
+      "type": "registry",
+    },
+    "claude-acp": {
+      "type": "registry",
+    },
+  },
+  "telemetry": {
+    "diagnostics": false,
+    "metrics": false,
+  },
+  "session": {
+    "trust_all_worktrees": true,
+  },
+  "base_keymap": "JetBrains",
+  "icon_theme": {
+    "mode": "system",
+    "light": "Zed (Default)",
+    "dark": "Colored Zed Icons Theme Dark",
+  },
+  "ui_font_size": 16,
+  "buffer_font_size": 15,
+  "theme": {
+    "mode": "system",
+    "light": "One Light",
+    "dark": "Carbonfox - opaque",
+  },
+  "buffer_font_features": {
+    "calt": false,
+  },
+}
