@@ -108,6 +108,7 @@ is on `PATH`, clones the zsh plugins. `setup.sh` (no argument) includes it.
 | `home/.config/powershell/Microsoft.PowerShell_profile.ps1` (Windows only) | `Documents\WindowsPowerShell\` (Windows PowerShell 5.1; PowerShell 7 is not mapped) |
 | `home/.config/ghostty/config` | `~/.config/ghostty/config` |
 | `home/.config/wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` |
+| `home/.config/starship.toml` (catppuccin-powerline preset, `ayu_dark` palette, plus hostname) | `~/.config/starship.toml` |
 | `home/.config/zed/*` (settings incl. extensions to install) | `~/.config/zed/` (Windows: `%APPDATA%\Zed\`) |
 | `home/.vimrc` (when added) | `~/.vimrc` |
 
@@ -137,8 +138,8 @@ window-manager config (hyprland, i3, waybar, dunst, rofi) stays in the nixos rep
   parts need bash 4+, which `deps` installs). macOS 12.3+ (for `readlink -f`). See
   [Installing the tools](#installing-the-tools-setupsh-deps).
 - **Windows:** see [Windows](#windows) (symlinks need Developer Mode). The PowerShell profile only runs if the
-  execution policy allows it (`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`). Starship's
-  default symbols need a Nerd Font; WezTerm has one built in, conhost and Windows Terminal may not. The plugin step
+  execution policy allows it (`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`). The Starship
+  prompt needs a Nerd Font (`deps` installs JetBrainsMono Nerd Font). The plugin step
   runs only if `zsh` is on `PATH`. The clones
   are made with `core.autocrlf=false`, `core.eol=lf` and `core.symlinks=true`
   (also stored in each clone) so plugin symlinks and scripts survive Git for Windows' defaults.
@@ -162,11 +163,11 @@ window-manager config (hyprland, i3, waybar, dunst, rofi) stays in the nixos rep
 It is opt-in: `setup.sh` and `all` never install software. It takes no other
 arguments (`--check` and `--deploy` are not supported with it).
 
-- **macOS:** formulae `bash jq git fzf zoxide eza starship node uv`; casks `wezterm ghostty zed`
+- **macOS:** formulae `bash jq git fzf zoxide eza starship node uv`; casks `wezterm ghostty zed font-jetbrains-mono-nerd-font`
   (installed with `--adopt`, so an identical app already in `/Applications` is taken over;
   a cask that fails because of an older hand-installed app: remove the app and rerun).
 - **Windows:** `jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza Starship.Starship
-  OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed` (Git comes with Git Bash;
+  OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed DEVCOM.JetBrainsMonoNerdFont` (Git comes with Git Bash;
   Ghostty has no Windows build). A tool already on `PATH` from scoop, nvm and the like
   counts as installed.
 - **Both:** Claude Code (official installer) and pi (official installer, last, because it
@@ -179,7 +180,10 @@ arguments (`--check` and `--deploy` are not supported with it).
 - One line per item (`ok`, `installed`, `install failed`), then
   `deps: N installed, N ok, N failed`. A failed item doesn't stop the rest; the exit code
   is 1 if any failed. Anything already installed is skipped, so rerunning is safe.
-- No font is installed: WezTerm and Ghostty use their built-in JetBrains Mono.
+- The font is JetBrainsMono Nerd Font (WezTerm, Ghostty and Zed use its Mono variant; WezTerm
+  and Ghostty fall back to their built-in JetBrains Mono without it). On Windows it is a
+  machine-wide install, so expect a UAC prompt. Windows Terminal, the PowerShell console and
+  mintty (the Git Bash window) are not managed here: pick "JetBrainsMono Nerd Font Mono" in their settings by hand.
 - Afterwards open a new shell so new `PATH` entries apply, then run `./setup.sh`.
 
 ## Windows

@@ -7,7 +7,7 @@ config.colors = {
   background = "#1a1b26",
   foreground = "#c0caf5",
 }
-config.font = wezterm.font("JetBrains Mono")
+config.font = wezterm.font_with_fallback({ "JetBrainsMono Nerd Font Mono", "JetBrains Mono" })
 config.harfbuzz_features = { "calt=0", "clig=0", "liga=0" }
 config.font_size = 11.0
 config.hide_tab_bar_if_only_one_tab = true

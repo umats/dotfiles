@@ -1865,7 +1865,7 @@ test_deps_mac_installs_all() {
   deps_env
   OSTYPE=darwin23 run_setup deps
   assert_rc 0
-  assert_out 'deps: 14 installed, 0 ok, 0 failed'
+  assert_out 'deps: 15 installed, 0 ok, 0 failed'
   grep -Fxq 'brew install bash' "$HOME/deps.log" || fail "no brew install bash: $(cat "$HOME/deps.log")"
   grep -Fxq 'brew install --cask --adopt ghostty' "$HOME/deps.log" || fail "no ghostty cask: $(cat "$HOME/deps.log")"
   grep -Fq 'claude.ai/install.sh' "$HOME/deps.log" || fail "claude not installed"
@@ -1874,11 +1874,11 @@ test_deps_mac_installs_all() {
 
 test_deps_mac_all_present_is_noop() {
   deps_env
-  export STUB_BREW_HAVE="bash jq git fzf zoxide eza starship node uv wezterm ghostty zed"
+  export STUB_BREW_HAVE="bash jq git fzf zoxide eza starship node uv wezterm ghostty zed font-jetbrains-mono-nerd-font"
   deps_have_claude_and_pi
   OSTYPE=darwin23 run_setup deps
   assert_rc 0
-  assert_out 'deps: 0 installed, 14 ok, 0 failed'
+  assert_out 'deps: 0 installed, 15 ok, 0 failed'
   ! grep -Fq install "$HOME/deps.log" || fail "installed something: $(cat "$HOME/deps.log")"
 }
 
@@ -1888,7 +1888,7 @@ test_deps_mac_failure_continues() {
   OSTYPE=darwin23 run_setup deps
   assert_rc 1
   assert_out 'wezterm: install failed'
-  assert_out 'deps: 13 installed, 0 ok, 1 failed'
+  assert_out 'deps: 14 installed, 0 ok, 1 failed'
   grep -Fxq 'brew install --cask --adopt zed' "$HOME/deps.log" || fail "zed not tried after wezterm failed"
 }
 
@@ -1909,7 +1909,7 @@ test_deps_windows_installs_all() {
   deps_env
   OSTYPE=msys run_setup deps
   assert_rc 0
-  assert_out 'deps: 11 installed, 0 ok, 0 failed'
+  assert_out 'deps: 12 installed, 0 ok, 0 failed'
   grep -Fq 'winget install -e --id wez.wezterm' "$HOME/deps.log" || fail "no wezterm install: $(cat "$HOME/deps.log")"
   ! grep -Fqi ghostty "$HOME/deps.log" || fail "ghostty has no Windows build"
   grep -Fq 'claude.ai/install.ps1' "$HOME/deps.log" || fail "claude not installed"
@@ -1918,11 +1918,11 @@ test_deps_windows_installs_all() {
 
 test_deps_windows_all_present_is_noop() {
   deps_env
-  export STUB_WINGET_HAVE="jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza Starship.Starship OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed"
+  export STUB_WINGET_HAVE="jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza Starship.Starship OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed DEVCOM.JetBrainsMonoNerdFont"
   deps_have_claude_and_pi
   OSTYPE=msys run_setup deps
   assert_rc 0
-  assert_out 'deps: 0 installed, 11 ok, 0 failed'
+  assert_out 'deps: 0 installed, 12 ok, 0 failed'
   ! grep -Fq 'winget install' "$HOME/deps.log" || fail "installed something: $(cat "$HOME/deps.log")"
 }
 

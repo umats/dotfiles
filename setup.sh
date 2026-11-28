@@ -27,11 +27,12 @@ set -euo pipefail
 # bash 3.2 safe (no declare -A, mapfile, ${v,,}; no "${a[@]}" on a possibly-empty array).
 deps() {
   local os=linux n_installed=0 n_ok=0 n_failed=0 item name id b
-  local formulae=(bash jq git fzf zoxide eza starship node uv) casks=(wezterm ghostty zed)
+  local formulae=(bash jq git fzf zoxide eza starship node uv) casks=(wezterm ghostty zed font-jetbrains-mono-nerd-font)
   # name|winget id. Git comes with Git Bash; Ghostty has no Windows build.
   local winget_pkgs=(
     "jq|jqlang.jq" "fzf|junegunn.fzf" "zoxide|ajeetdsouza.zoxide" "eza|eza-community.eza" "starship|Starship.Starship"
     "node|OpenJS.NodeJS.LTS" "uv|astral-sh.uv" "wezterm|wez.wezterm" "zed|ZedIndustries.Zed"
+    "font-jetbrains-mono-nerd-font|DEVCOM.JetBrainsMonoNerdFont"
   )
   # Tools that may have been installed outside winget (scoop, nvm, uv's own script).
   local winget_cli=" jq fzf zoxide eza starship node uv "
