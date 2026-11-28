@@ -20,10 +20,17 @@ if wezterm.target_triple:find('windows') then
   for _, d in ipairs(config.wsl_domains) do
     if d.name == 'WSL:NixOS' then config.default_domain = d.name end
   end
-  config.launch_menu = {
-    { label = 'PowerShell', args = { 'powershell.exe', '-NoLogo' }, domain = { DomainName = 'local' } },
-    { label = 'Git Bash', args = { 'C:/Program Files/Git/bin/bash.exe', '-l', '-i' }, domain = { DomainName = 'local' } },
-  }
+  -- Pinned at the top of the launcher (right-click +), in this order.
+  config.launch_menu = {}
+  for _, name in ipairs({ 'NixOS', 'NixOSLGT' }) do
+    for _, d in ipairs(config.wsl_domains) do
+      if d.name == 'WSL:' .. name then
+        table.insert(config.launch_menu, { label = name, domain = { DomainName = d.name } })
+      end
+    end
+  end
+  table.insert(config.launch_menu, { label = 'Git Bash', args = { 'C:/Program Files/Git/bin/bash.exe', '-l', '-i' }, domain = { DomainName = 'local' } })
+  table.insert(config.launch_menu, { label = 'PowerShell', args = { 'powershell.exe', '-NoLogo' }, domain = { DomainName = 'local' } })
   -- Keep the tab bar (and its + button) visible from the first tab.
   config.hide_tab_bar_if_only_one_tab = false
   config.tab_max_width = 40
