@@ -10,7 +10,7 @@
 # list, and extensions/skills/prompts in ~/.pi/agent.
 #
 # The `home` part links every file tracked under home/ to the same path in $HOME
-# (shell and terminal config) and clones the zsh plugins pinned in
+# (shell and terminal config; the bash and PowerShell files only on Windows, see link_home) and clones the zsh plugins pinned in
 # zsh-plugins.txt (only if zsh is installed).
 #
 # Usage: setup.sh [pi|claude|home|all] [--check] [--deploy user@host[,user@host...]]
@@ -27,14 +27,14 @@ set -euo pipefail
 # bash 3.2 safe (no declare -A, mapfile, ${v,,}; no "${a[@]}" on a possibly-empty array).
 deps() {
   local os=linux n_installed=0 n_ok=0 n_failed=0 item name id b
-  local formulae=(bash jq git fzf zoxide eza node uv) casks=(wezterm ghostty zed)
+  local formulae=(bash jq git fzf zoxide eza starship node uv) casks=(wezterm ghostty zed)
   # name|winget id. Git comes with Git Bash; Ghostty has no Windows build.
   local winget_pkgs=(
-    "jq|jqlang.jq" "fzf|junegunn.fzf" "zoxide|ajeetdsouza.zoxide" "eza|eza-community.eza"
+    "jq|jqlang.jq" "fzf|junegunn.fzf" "zoxide|ajeetdsouza.zoxide" "eza|eza-community.eza" "starship|Starship.Starship"
     "node|OpenJS.NodeJS.LTS" "uv|astral-sh.uv" "wezterm|wez.wezterm" "zed|ZedIndustries.Zed"
   )
   # Tools that may have been installed outside winget (scoop, nvm, uv's own script).
-  local winget_cli=" jq fzf zoxide eza node uv "
+  local winget_cli=" jq fzf zoxide eza starship node uv "
   # winget's Node changes only the registry PATH, and pi's installer needs npm from it.
   local ps_reload="\$env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')+';'+[Environment]::GetEnvironmentVariable('Path','User')"
   case "${OSTYPE:-}" in
@@ -556,7 +556,8 @@ link_claude() {
   bili_file
 }
 
-# Links every file tracked under home/ to the same path in $HOME. A DEST that is a link into
+# Links every file tracked under home/ to the same path in $HOME; the Git Bash and Windows
+# PowerShell files only on Windows, so another OS's own ~/.bashrc is never replaced. A DEST that is a link into
 # /nix/store is home-manager's; replacing it would make its next activation abort.
 link_home() {
   local files rel dest
@@ -568,6 +569,11 @@ link_home() {
     dest="$HOME/${rel#home/}"
     # Zed on Windows reads %APPDATA%\Zed, not ~/.config/zed.
     if ((windows)) && [[ $rel == home/.config/zed/* ]]; then dest="$(cygpath -u "$APPDATA")/Zed/${rel#home/.config/zed/}"; fi
+    case "$rel" in
+      home/.bashrc | home/.bash_profile) ((windows)) || continue ;;
+      # Windows PowerShell 5.1 reads its profile from Documents, which may be redirected (cygpath -O).
+      home/.config/powershell/*) if ((windows)); then dest="$(cygpath -O)/WindowsPowerShell/${rel#home/.config/powershell/}"; else continue; fi ;;
+    esac
     if [[ -L $dest && "$(readlink "$dest")" == /nix/store/* ]]; then
       echo "$dest: managed by home-manager (link into /nix/store): switch to the updated nixos config first, then rerun"
       if ((check)); then problems=$((problems + 1)); else left=$((left + 1)); fi
@@ -1334,7 +1340,7 @@ plugin_problem() {
 }
 
 # Clones/updates the repos listed in zsh-plugins.txt (name|url|rev) at their pinned rev:
-# ohmyzsh -> oh-my-zsh, powerlevel10k -> powerlevel10k (skipped where NixOS provides it), others -> plugins/<name>.
+# ohmyzsh -> oh-my-zsh, others -> plugins/<name>.
 zsh_plugins() {
   local name url rev dest head want
   command -v zsh >/dev/null 2>&1 || return 0
@@ -1344,10 +1350,6 @@ zsh_plugins() {
     [[ -n $url && -n $rev ]] || die "$REPO/zsh-plugins.txt: bad line for $name (want name|url|rev)"
     case "$name" in
       ohmyzsh) dest="$zsh_share/oh-my-zsh" ;;
-      powerlevel10k)
-        [[ -d /run/current-system/sw/share/zsh-powerlevel10k ]] && continue
-        dest="$zsh_share/powerlevel10k"
-        ;;
       *) dest="$zsh_share/plugins/$name" ;;
     esac
     if [[ ! -e $dest && ! -L $dest ]]; then

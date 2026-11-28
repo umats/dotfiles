@@ -97,12 +97,15 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
 ## Shell and terminal
 
 `./setup.sh home` links every git-tracked file under `home/` to the same path
-under `$HOME` (untracked files are ignored; `git` is required) and, when `zsh`
+under `$HOME` (untracked files are ignored; `git` is required; the Windows-only
+and remapped files are marked in the table) and, when `zsh`
 is on `PATH`, clones the zsh plugins. `setup.sh` (no argument) includes it.
 
 | Repo | Linked to |
 |------|-----------|
-| `home/.zshrc`, `home/.p10k.zsh` | `~/.zshrc`, `~/.p10k.zsh` |
+| `home/.zshrc` | `~/.zshrc` (prompt: Starship if installed, else the `gentoo` theme) |
+| `home/.bashrc`, `home/.bash_profile` (Windows only) | `~/.bashrc`, `~/.bash_profile` for Git Bash |
+| `home/.config/powershell/Microsoft.PowerShell_profile.ps1` (Windows only) | `Documents\WindowsPowerShell\` (Windows PowerShell 5.1; PowerShell 7 is not mapped) |
 | `home/.config/ghostty/config` | `~/.config/ghostty/config` |
 | `home/.config/wezterm/wezterm.lua` | `~/.config/wezterm/wezterm.lua` |
 | `home/.config/zed/*` (settings incl. extensions to install) | `~/.config/zed/` (Windows: `%APPDATA%\Zed\`) |
@@ -114,16 +117,15 @@ its path relative to `$HOME`, `git add` it (only tracked files are linked) and r
 `./setup.sh home`. VS Code uses its own Settings Sync and is not handled here.
 
 **Plugins.** `zsh-plugins.txt` holds one `name|url|rev` line per plugin (`rev` is
-a commit or tag). Mapping, by name: `ohmyzsh` → `~/.local/share/zsh/oh-my-zsh`,
-`powerlevel10k` → `~/.local/share/zsh/powerlevel10k` (skipped when NixOS provides
-`/run/current-system/sw/share/zsh-powerlevel10k`), any other name →
+a commit or tag). Mapping, by name: `ohmyzsh` → `~/.local/share/zsh/oh-my-zsh`, any other name →
 `~/.local/share/zsh/plugins/<name>`. A missing clone is made, a clone not at its
 `rev` is fetched and checked out, a directory that isn't a git clone is reported
 and left alone. A failed clone or fetch is a warning (counted as left/problem),
-not an abort. Pins: oh-my-zsh `52d93f1`, powerlevel10k `36f3045`, alias-tips
+not an abort. Pins: oh-my-zsh `52d93f1`, alias-tips
 `41cb143`, zsh-autosuggestions `a411ef3` (v0.7.0), zsh-syntax-highlighting `36a3c0f` (0.7.0).
 alias-tips needs `python3`. To bump a plugin, edit
-its `rev` and rerun `./setup.sh home`.
+its `rev` and rerun `./setup.sh home`. Upgrading from powerlevel10k leaves `~/.p10k.zsh`
+and `~/.local/share/zsh/powerlevel10k` behind; delete them by hand.
 
 **Reloading.** Nothing reloads on its own after `setup.sh home` changes a file:
 start a new zsh and reload or restart ghostty/wezterm as needed. Desktop and
@@ -134,7 +136,9 @@ window-manager config (hyprland, i3, waybar, dunst, rofi) stays in the nixos rep
 - **macOS:** run `/bin/bash ./setup.sh deps` (the system bash 3.2 can run it; the other
   parts need bash 4+, which `deps` installs). macOS 12.3+ (for `readlink -f`). See
   [Installing the tools](#installing-the-tools-setupsh-deps).
-- **Windows:** see [Windows](#windows) (symlinks need Developer Mode). The plugin step
+- **Windows:** see [Windows](#windows) (symlinks need Developer Mode). The PowerShell profile only runs if the
+  execution policy allows it (`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`). Starship's
+  default symbols need a Nerd Font; WezTerm has one built in, conhost and Windows Terminal may not. The plugin step
   runs only if `zsh` is on `PATH`. The clones
   are made with `core.autocrlf=false`, `core.eol=lf` and `core.symlinks=true`
   (also stored in each clone) so plugin symlinks and scripts survive Git for Windows' defaults.
@@ -158,10 +162,10 @@ window-manager config (hyprland, i3, waybar, dunst, rofi) stays in the nixos rep
 It is opt-in: `setup.sh` and `all` never install software. It takes no other
 arguments (`--check` and `--deploy` are not supported with it).
 
-- **macOS:** formulae `bash jq git fzf zoxide eza node uv`; casks `wezterm ghostty zed`
+- **macOS:** formulae `bash jq git fzf zoxide eza starship node uv`; casks `wezterm ghostty zed`
   (installed with `--adopt`, so an identical app already in `/Applications` is taken over;
   a cask that fails because of an older hand-installed app: remove the app and rerun).
-- **Windows:** `jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza
+- **Windows:** `jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza Starship.Starship
   OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed` (Git comes with Git Bash;
   Ghostty has no Windows build). A tool already on `PATH` from scoop, nvm and the like
   counts as installed.

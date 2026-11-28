@@ -1,6 +1,6 @@
 typeset -U path cdpath fpath manpath
 
-# Layout is created by setup.sh (zsh_plugins): oh-my-zsh, powerlevel10k and plugins under ~/.local/share/zsh.
+# Layout is created by setup.sh (zsh_plugins): oh-my-zsh and plugins under ~/.local/share/zsh.
 zsh_dir=$HOME/.local/share/zsh
 
 # Add plugin directories to PATH and fpath
@@ -28,7 +28,8 @@ for cmd args in glab 'completion -s zsh' herdr 'completion zsh' infisical 'compl
   $cmd ${=args} >| $ZSH_CACHE_DIR/completions/_$cmd 2>/dev/null || rm -f $ZSH_CACHE_DIR/completions/_$cmd
 done
 unset cmd args
-ZSH_THEME=gentoo
+# fallback prompt where starship is missing (its precmd hook would otherwise run git status for nothing)
+(( $+commands[starship] )) || ZSH_THEME=gentoo
 [[ -r $ZSH/oh-my-zsh.sh ]] && source $ZSH/oh-my-zsh.sh
 
 # Source plugins (alias-tips runs python3 in a preexec hook)
@@ -61,13 +62,7 @@ for opt in "${set_opts[@]}"; do
 done
 unset opt set_opts
 
-# powerlevel10k: NixOS system copy (pinned gitstatusd) else the setup.sh clone
-for p10k in /run/current-system/sw/share/zsh-powerlevel10k/powerlevel10k.zsh-theme $zsh_dir/powerlevel10k/powerlevel10k.zsh-theme; do
-  [[ -r $p10k ]] && { source $p10k; break; }
-done
-unset p10k
-
-[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
+(( $+commands[starship] )) && eval "$(starship init zsh)"
 
 # wezterm shell integration
 wezterm_sh=(
