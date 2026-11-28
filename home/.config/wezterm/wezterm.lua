@@ -31,6 +31,11 @@ if wezterm.target_triple:find('windows') then
   end
   table.insert(config.launch_menu, { label = 'Git Bash', args = { 'C:/Program Files/Git/bin/bash.exe', '-l', '-i' }, domain = { DomainName = 'local' } })
   table.insert(config.launch_menu, { label = 'PowerShell', args = { 'powershell.exe', '-NoLogo' }, domain = { DomainName = 'local' } })
+  -- Ctrl+Alt+<n> opens the n-th pinned shell in a new tab (follows the menu order).
+  config.keys = {}
+  for i, item in ipairs(config.launch_menu) do
+    table.insert(config.keys, { key = tostring(i), mods = 'CTRL|ALT', action = wezterm.action.SpawnCommandInNewTab(item) })
+  end
   -- Keep the tab bar (and its + button) visible from the first tab.
   config.hide_tab_bar_if_only_one_tab = false
   config.tab_max_width = 40
