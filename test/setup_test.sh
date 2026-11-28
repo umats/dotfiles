@@ -1777,6 +1777,160 @@ test_deploy_warns_about_unpushed_commits() {
   return 0
 }
 
+# --- deps -------------------------------------------------------------------
+
+# deps_env: new_env plus stub brew/winget/curl/powershell in $T/depstub. Sets TPATH without
+# $STUB (it has a claude stub) and without jq, so Windows' command -v fallback doesn't find it.
+# Every stub logs "name args" to $HOME/deps.log.
+deps_env() {
+  new_env
+  unset STUB_BREW_HAVE STUB_BREW_FAIL STUB_WINGET_HAVE STUB_WINGET_NOLIST
+  make_tools_dir "$T/tools-nojq" jq
+  local dstub="$T/depstub"
+  mkdir -p "$dstub"
+  cat >"$dstub/brew" <<'EOF'
+#!/usr/bin/env bash
+echo "${0##*/} $*" >>"$HOME/deps.log"
+name="${!#}"
+case "$1" in
+  list) [[ " ${STUB_BREW_HAVE:-} " == *" $name "* ]] ;;
+  install) [[ " ${STUB_BREW_FAIL:-} " != *" $name "* ]] ;;
+esac
+EOF
+  cat >"$dstub/winget" <<'EOF'
+#!/usr/bin/env bash
+echo "${0##*/} $*" >>"$HOME/deps.log"
+cmd="$1"
+while (($#)); do [[ $1 == --id ]] && id="$2"; shift; done
+installed=0
+[[ " ${STUB_WINGET_HAVE:-} " == *" $id "* ]] && installed=1
+if [[ -f $HOME/winget.installed ]]; then
+  while read -r line; do [[ $line == "$id" ]] && installed=1; done <"$HOME/winget.installed"
+fi
+case "$cmd" in
+  list) ((installed)) ;;
+  install)
+    [[ " ${STUB_WINGET_NOLIST:-} " == *" $id "* ]] || echo "$id" >>"$HOME/winget.installed"
+    ;;
+esac
+EOF
+  local n
+  for n in curl powershell; do
+    cat >"$dstub/$n" <<'EOF'
+#!/usr/bin/env bash
+echo "${0##*/} $*" >>"$HOME/deps.log"
+EOF
+  done
+  chmod +x "$dstub"/*
+  TPATH="$dstub:$T/tools-nojq"
+}
+
+# Fake claude and pi already installed outside PATH (the fallback locations).
+deps_have_claude_and_pi() {
+  mkdir -p "$HOME/.local/bin" "$HOME/.pi/agent/bin"
+  printf '#!/bin/sh\n' >"$HOME/.local/bin/claude"
+  printf '#!/bin/sh\n' >"$HOME/.pi/agent/bin/pi"
+  chmod +x "$HOME/.local/bin/claude" "$HOME/.pi/agent/bin/pi"
+}
+
+test_deps_mac_installs_all() {
+  deps_env
+  OSTYPE=darwin23 run_setup deps
+  assert_rc 0
+  assert_out 'deps: 13 installed, 0 ok, 0 failed'
+  grep -Fxq 'brew install bash' "$HOME/deps.log" || fail "no brew install bash: $(cat "$HOME/deps.log")"
+  grep -Fxq 'brew install --cask --adopt ghostty' "$HOME/deps.log" || fail "no ghostty cask: $(cat "$HOME/deps.log")"
+  grep -Fq 'claude.ai/install.sh' "$HOME/deps.log" || fail "claude not installed"
+  [[ "$(tail -n 1 "$HOME/deps.log")" == *pi.dev/install.sh* ]] || fail "pi not installed last: $(cat "$HOME/deps.log")"
+}
+
+test_deps_mac_all_present_is_noop() {
+  deps_env
+  export STUB_BREW_HAVE="bash jq git fzf zoxide eza node uv wezterm ghostty zed"
+  deps_have_claude_and_pi
+  OSTYPE=darwin23 run_setup deps
+  assert_rc 0
+  assert_out 'deps: 0 installed, 13 ok, 0 failed'
+  ! grep -Fq install "$HOME/deps.log" || fail "installed something: $(cat "$HOME/deps.log")"
+}
+
+test_deps_mac_failure_continues() {
+  deps_env
+  export STUB_BREW_FAIL=wezterm
+  OSTYPE=darwin23 run_setup deps
+  assert_rc 1
+  assert_out 'wezterm: install failed'
+  assert_out 'deps: 12 installed, 0 ok, 1 failed'
+  grep -Fxq 'brew install --cask --adopt zed' "$HOME/deps.log" || fail "zed not tried after wezterm failed"
+}
+
+test_deps_mac_no_brew() {
+  if [[ -x /opt/homebrew/bin/brew || -x /usr/local/bin/brew ]]; then
+    echo "    skipped: a real brew exists on this host" >&2
+    return 0
+  fi
+  deps_env
+  rm "$T/depstub/brew"
+  OSTYPE=darwin23 run_setup deps
+  assert_rc 1
+  assert_out 'Homebrew not found'
+  ! grep -Fq curl "$HOME/deps.log" 2>/dev/null || fail "curl ran without brew"
+}
+
+test_deps_windows_installs_all() {
+  deps_env
+  OSTYPE=msys run_setup deps
+  assert_rc 0
+  assert_out 'deps: 10 installed, 0 ok, 0 failed'
+  grep -Fq 'winget install -e --id wez.wezterm' "$HOME/deps.log" || fail "no wezterm install: $(cat "$HOME/deps.log")"
+  ! grep -Fqi ghostty "$HOME/deps.log" || fail "ghostty has no Windows build"
+  grep -Fq 'claude.ai/install.ps1' "$HOME/deps.log" || fail "claude not installed"
+  [[ "$(tail -n 1 "$HOME/deps.log")" == powershell*pi.dev/install.ps1* ]] || fail "pi not installed last: $(cat "$HOME/deps.log")"
+}
+
+test_deps_windows_all_present_is_noop() {
+  deps_env
+  export STUB_WINGET_HAVE="jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed"
+  deps_have_claude_and_pi
+  OSTYPE=msys run_setup deps
+  assert_rc 0
+  assert_out 'deps: 0 installed, 10 ok, 0 failed'
+  ! grep -Fq 'winget install' "$HOME/deps.log" || fail "installed something: $(cat "$HOME/deps.log")"
+}
+
+test_deps_windows_unverified_install_fails() {
+  deps_env
+  export STUB_WINGET_NOLIST=wez.wezterm
+  OSTYPE=msys run_setup deps
+  assert_rc 1
+  assert_out 'wezterm: install failed'
+}
+
+test_deps_linux_skips() {
+  deps_env
+  OSTYPE=linux-gnu run_setup deps
+  assert_rc 0
+  assert_out 'nixos repo'
+  [[ ! -s $HOME/deps.log ]] || fail "ran something: $(cat "$HOME/deps.log")"
+}
+
+# A new Mac only has bash 3.2, which the bash-4 check below would reject.
+test_deps_before_bash4_check() {
+  local deps_line bash4_line
+  # shellcheck disable=SC2016 # literal text of the dispatch line
+  deps_line="$(grep -n 'if \[\[ ${1:-} == deps \]\]' "$SOURCE_REPO/setup.sh" | head -n 1 | cut -d: -f1)"
+  bash4_line="$(grep -n 'BASH_VERSINFO' "$SOURCE_REPO/setup.sh" | head -n 1 | cut -d: -f1)"
+  [[ -n $deps_line && -n $bash4_line ]] || fail "dispatch or bash-4 check not found"
+  ((deps_line < bash4_line)) || fail "deps dispatch (line $deps_line) is after the bash-4 check (line $bash4_line)"
+}
+
+test_deps_rejects_flags() {
+  new_env
+  run_setup deps --check
+  assert_rc 1
+  assert_out "usage: setup.sh deps"
+}
+
 # --- runner -----------------------------------------------------------------
 
 main() {

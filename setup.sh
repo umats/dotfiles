@@ -14,10 +14,139 @@
 # zsh-plugins.txt (only if zsh is installed).
 #
 # Usage: setup.sh [pi|claude|home|all] [--check] [--deploy user@host[,user@host...]]
+#        setup.sh deps
 # --deploy runs this script on each target over ssh (clone/pull of origin first)
 # instead of locally; see "Deploy to other machines" in README.md.
+# `deps` (alone) installs the packages and apps this config needs on macOS (brew) and
+# Windows Git Bash (winget); it is never part of `all`.
 # Exit: 0 success / clean check, 1 error, 2 --check found problems (or, with --deploy --check, skipped a target).
 set -euo pipefail
+
+# `setup.sh deps`: install what this repo's config needs on macOS (brew) and Windows (winget).
+# Runs before the bash-4 check on purpose: a new Mac only has bash 3.2, so keep this block
+# bash 3.2 safe (no declare -A, mapfile, ${v,,}; no "${a[@]}" on a possibly-empty array).
+deps() {
+  local os=linux n_installed=0 n_ok=0 n_failed=0 item name id b
+  local formulae=(bash jq git fzf zoxide eza node uv) casks=(wezterm ghostty zed)
+  # name|winget id. Git comes with Git Bash; Ghostty has no Windows build.
+  local winget_pkgs=(
+    "jq|jqlang.jq" "fzf|junegunn.fzf" "zoxide|ajeetdsouza.zoxide" "eza|eza-community.eza"
+    "node|OpenJS.NodeJS.LTS" "uv|astral-sh.uv" "wezterm|wez.wezterm" "zed|ZedIndustries.Zed"
+  )
+  # Tools that may have been installed outside winget (scoop, nvm, uv's own script).
+  local winget_cli=" jq fzf zoxide eza node uv "
+  # winget's Node changes only the registry PATH, and pi's installer needs npm from it.
+  local ps_reload="\$env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')+';'+[Environment]::GetEnvironmentVariable('Path','User')"
+  case "${OSTYPE:-}" in
+    darwin*) os=mac ;;
+    msys* | cygwin*) os=windows ;;
+  esac
+
+  tally() { # NAME ok|installed|failed
+    case "$2" in
+      ok) n_ok=$((n_ok + 1)); echo "$1: ok" ;;
+      installed) n_installed=$((n_installed + 1)); echo "$1: installed" ;;
+      *) n_failed=$((n_failed + 1)); echo "$1: install failed" ;;
+    esac
+  }
+  # Installed only if winget lists it afterwards: its exit codes are unreliable through Git Bash.
+  winget_has() { winget list -e --id "$1" --accept-source-agreements >/dev/null 2>&1; }
+  install_claude() {
+    if [[ $os == windows ]]; then
+      powershell -NoProfile -Command "$ps_reload; irm https://claude.ai/install.ps1 | iex"
+    else
+      curl -fsSL https://claude.ai/install.sh | bash
+    fi
+  }
+  # `| cat` keeps stdout off a tty so the macOS installer skips "Start pi now?", which would exec pi mid-run.
+  install_pi() {
+    if [[ $os == windows ]]; then
+      powershell -NoProfile -Command "$ps_reload; irm https://pi.dev/install.ps1 | iex" | cat
+    else
+      curl -fsSL https://pi.dev/install.sh | sh | cat
+    fi
+  }
+
+  case "$os" in
+    mac)
+      if ! command -v brew >/dev/null 2>&1; then
+        # A fresh Homebrew install isn't on PATH yet.
+        for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+          if [[ -x $b ]]; then
+            eval "$("$b" shellenv)"
+            echo "deps: brew is not on PATH in new shells; add eval \"\$($b shellenv)\" to ~/.zprofile"
+            break
+          fi
+        done
+      fi
+      command -v brew >/dev/null 2>&1 || {
+        echo "setup.sh: Homebrew not found; install it from https://brew.sh, then rerun" >&2
+        exit 1
+      }
+      for name in "${formulae[@]}"; do
+        if brew list --formula "$name" >/dev/null 2>&1; then
+          tally "$name" ok
+        elif brew install "$name"; then
+          tally "$name" installed
+        else
+          tally "$name" failed
+        fi
+      done
+      for name in "${casks[@]}"; do
+        if brew list --cask "$name" >/dev/null 2>&1; then
+          tally "$name" ok
+        elif brew install --cask --adopt "$name"; then
+          tally "$name" installed
+        else
+          tally "$name" failed
+        fi
+      done
+      ;;
+    windows)
+      command -v winget >/dev/null 2>&1 || {
+        echo "setup.sh: winget not found; install App Installer from the Microsoft Store, then rerun" >&2
+        exit 1
+      }
+      for item in "${winget_pkgs[@]}"; do
+        name="${item%%|*}"
+        id="${item#*|}"
+        if winget_has "$id" || { [[ $winget_cli == *" $name "* ]] && command -v "$name" >/dev/null 2>&1; }; then
+          tally "$name" ok
+        elif { winget install -e --id "$id" --accept-package-agreements --accept-source-agreements --disable-interactivity </dev/null || true; } && winget_has "$id"; then
+          tally "$name" installed
+        else
+          tally "$name" failed
+        fi
+      done
+      ;;
+    *)
+      echo "deps: packages on Linux come from the nixos repo; nothing to do"
+      exit 0
+      ;;
+  esac
+
+  # claude before pi: pi's installer asks questions on /dev/tty, so it goes last.
+  if command -v claude >/dev/null 2>&1 || [[ -x $HOME/.local/bin/claude ]]; then
+    tally claude ok
+  elif install_claude; then
+    tally claude installed
+  else
+    tally claude failed
+  fi
+  if command -v pi >/dev/null 2>&1 || [[ -x $HOME/.pi/agent/bin/pi ]]; then
+    tally pi ok
+  elif install_pi; then
+    tally pi installed
+  else
+    tally pi failed
+  fi
+  echo "deps: $n_installed installed, $n_ok ok, $n_failed failed"
+  exit $((n_failed > 0))
+}
+if [[ ${1:-} == deps ]]; then
+  (($# == 1)) || { echo "usage: setup.sh deps" >&2; exit 1; }
+  deps
+fi
 
 # declare -A below needs bash 4 (macOS ships 3.2).
 ((BASH_VERSINFO[0] >= 4)) || {
@@ -52,7 +181,7 @@ PLUGINS=(
 )
 
 usage() {
-  echo "usage: setup.sh [pi|claude|home|all] [--check] [--deploy user@host[,...]]" >&2
+  echo "usage: setup.sh [pi|claude|home|all] [--check] [--deploy user@host[,...]] | setup.sh deps" >&2
   exit 1
 }
 

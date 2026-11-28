@@ -39,7 +39,8 @@ unavailable); pi via `enableInstallTelemetry`/`enableAnalytics: false` in
 
 Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`).
 
-1. **Prerequisites.** `claude` and `pi` installed, plus `git`, `jq`, `npm`
+1. **Prerequisites.** (macOS and Windows: `./setup.sh deps` installs all of this, see
+   [Installing the tools](#installing-the-tools-setupsh-deps).) `claude` and `pi` installed, plus `git`, `jq`, `npm`
    and `uv` on `PATH` (`setup.sh` stops if one is missing). On NixOS hosts
    `git`/`jq`/`uv` come from `base/core.nix` in `~/iac/nixos`, and the
    `roles/ai-cli` role provides the LSP servers the Claude LSP plugins use.
@@ -130,8 +131,9 @@ window-manager config (hyprland, i3, waybar, dunst, rofi) stays in the nixos rep
 
 **Per OS.**
 - **Linux:** `git`, `jq`, `zsh` (and `python3` for alias-tips) from the package manager.
-- **macOS:** bash 4+ (`brew install bash`; the system bash 3.2 can't run `setup.sh`,
-  which stops early), `jq`, `git`. macOS 12.3+ (for `readlink -f`).
+- **macOS:** run `/bin/bash ./setup.sh deps` (the system bash 3.2 can run it; the other
+  parts need bash 4+, which `deps` installs). macOS 12.3+ (for `readlink -f`). See
+  [Installing the tools](#installing-the-tools-setupsh-deps).
 - **Windows:** see [Windows](#windows) (symlinks need Developer Mode). The plugin step
   runs only if `zsh` is on `PATH`. The clones
   are made with `core.autocrlf=false`, `core.eol=lf` and `core.symlinks=true`
@@ -149,6 +151,33 @@ window-manager config (hyprland, i3, waybar, dunst, rofi) stays in the nixos rep
   Remove those links (`setup.sh home` recreates them later), then
   `systemctl restart home-manager-<user>`.
 
+## Installing the tools (`setup.sh deps`)
+
+`./setup.sh deps` installs what this config uses on macOS (Homebrew) and Windows
+(winget, from Git Bash). On Linux it only says that the nixos repo manages packages.
+It is opt-in: `setup.sh` and `all` never install software. It takes no other
+arguments (`--check` and `--deploy` are not supported with it).
+
+- **macOS:** formulae `bash jq git fzf zoxide eza node uv`; casks `wezterm ghostty zed`
+  (installed with `--adopt`, so an identical app already in `/Applications` is taken over;
+  a cask that fails because of an older hand-installed app: remove the app and rerun).
+- **Windows:** `jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza
+  OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed` (Git comes with Git Bash;
+  Ghostty has no Windows build). A tool already on `PATH` from scoop, nvm and the like
+  counts as installed.
+- **Both:** Claude Code (official installer) and pi (official installer, last, because it
+  may ask a question; Enter accepts).
+- It needs Homebrew or winget already installed and says so if not (`https://brew.sh`;
+  App Installer from the Microsoft Store). It doesn't install them. If brew isn't on
+  `PATH`, `deps` finds it for its own run and prints the `brew shellenv` line to add to
+  `~/.zprofile`.
+- Claude Code installs to `~/.local/bin`; add it to `PATH` in `~/.zprofile` if it isn't.
+- One line per item (`ok`, `installed`, `install failed`), then
+  `deps: N installed, N ok, N failed`. A failed item doesn't stop the rest; the exit code
+  is 1 if any failed. Anything already installed is skipped, so rerunning is safe.
+- No font is installed: WezTerm and Ghostty use their built-in JetBrains Mono.
+- Afterwards open a new shell so new `PATH` entries apply, then run `./setup.sh`.
+
 ## Windows
 
 `setup.sh` also runs on Windows 11 from Git Bash (Claude Code runs its hooks
@@ -158,9 +187,9 @@ there too). The steps above apply, with these differences:
   developers), or a Git Bash run as administrator. `setup.sh` sets
   `MSYS=winsymlinks:nativestrict`, so `ln -s` fails instead of silently copying,
   and it stops early if it can't create a link (`--check` reports it).
-- **Prerequisites:** `winget install jqlang.jq` (open a new shell after it).
-  `setup.sh` calls `jq -b` because jq.exe writes CRLF otherwise. `git`, `npm` and
-  `uv` come from their Windows installers. Git for Windows sets `core.autocrlf=true`, so
+- **Prerequisites:** run `./setup.sh deps` (open a new shell after it), see
+  [Installing the tools](#installing-the-tools-setupsh-deps).
+  `setup.sh` calls `jq -b` because jq.exe writes CRLF otherwise. Git for Windows sets `core.autocrlf=true`, so
   `.gitattributes` forces LF checkouts. Clone after that file exists (or re-check
   out), or bash chokes on `setup.sh`.
 - **bili** is installed with npm prefix `~/.local/bin` (npm on Windows puts the
