@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Link pi and Claude Code config from this repo into $HOME (Claude's settings.json
-# and the bili config are per-user copies, see settings_file) and register
+# is a per-user copy, see settings_file) and register
 # Claude Code MCP servers, marketplaces and plugins. Also prunes what the repo
 # doesn't declare: undeclared Claude plugins, marketplaces, MCP servers,
 # ~/.mcp.json and user-written skills/commands/hooks/rules/output-styles are
@@ -149,7 +149,7 @@ if [[ ${1:-} == deps ]]; then
   deps
 fi
 
-# declare -A below needs bash 4 (macOS ships 3.2).
+# The parts below need bash 4+ (macOS ships 3.2).
 ((BASH_VERSINFO[0] >= 4)) || {
   echo "setup.sh: bash 4+ required (brew install bash)" >&2
   exit 1
@@ -157,11 +157,6 @@ fi
 
 REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
-BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in agents/claude/bili.json)
-# bili's native proxy port per user (two users on one host can't share one); others use agents/claude/bili.json's.
-# The NixOS bili-proxy user service reads this port from the bili config.
-# tsubu: Windows; 18790 there is the NixOS WSL distro's bili-proxy, forwarded to Windows localhost.
-declare -A BILI_PORTS=([umats]=18791 [tsubu]=18792)
 MARKETPLACES=(
   "claude-plugins-official|anthropics/claude-plugins-official"
   "ponytail|DietrichGebert/ponytail"
@@ -301,10 +296,8 @@ if ((deploying)); then deploy; fi
 # Windows (Git Bash): see "Windows" in README.md.
 windows=0
 case "${OSTYPE:-}" in msys* | cygwin*) windows=1 ;; esac
-npm_prefix="$HOME/.local"
 if ((windows)); then
   export MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" # ln -s fails instead of silently copying
-  npm_prefix="$HOME/.local/bin"                          # npm on Windows puts bins in the prefix itself, not in bin/
 fi
 
 do_pi=0
@@ -318,7 +311,7 @@ do_home=0
 if ((do_claude)); then
   case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
-    *) echo "PATH: $HOME/.local/bin is not on your login PATH; add it so bili and basic-memory are found" ;;
+    *) echo "PATH: $HOME/.local/bin is not on your login PATH; add it so basic-memory is found" ;;
   esac
 fi
 PATH="$HOME/.local/bin:$PATH"
@@ -328,7 +321,6 @@ KEEP_FILES=(
   'skills/synced'
   'skills/orca-*'
   'skills/orchestration'
-  'commands/acp-cache.md'
   'hooks/herdr-agent-state.sh'
 )
 
@@ -559,7 +551,6 @@ link_claude() {
   settings_file
   link "$REPO/agents/claude/agents" "$HOME/.claude/agents"
   link "$REPO/agents/pi/AGENTS.md" "$HOME/.claude/CLAUDE.md"
-  bili_file
 }
 
 # Links every file tracked under home/ to the same path in $HOME; the Git Bash and Windows
@@ -593,42 +584,27 @@ link_home() {
 
 claude_settings="$HOME/.claude/settings.json"
 claude_json="$HOME/.claude.json"
-bili_config="${XDG_CONFIG_HOME:-$HOME/.config}/billion-context/billion-context.json"
 
-# settings.json parts that bili and the claude CLI write and own: never compared, never put in the repo.
-# shortcut: a hook group counts as bili's if any of its commands is, fine while bili writes its own groups.
+# settings.json parts that the claude CLI writes and owns: never compared, never put in the repo.
 # shellcheck disable=SC2016 # jq program, $m is a jq variable
 SETTINGS_JQ='
-def bili_entry: type == "object" and any(.hooks[]?; (.command? // "") | tostring | contains("billion-context/"));
-def owned_env: .key == "ANTHROPIC_BASE_URL" or .key == "DISABLE_AUTO_COMPACT";
 def strip:
-  (if (.env | type) == "object" then .env |= with_entries(select(owned_env | not)) else . end)
-  | del(.enabledPlugins, .extraKnownMarketplaces)
-  | (if (.hooks | type) == "object" then
-      .hooks |= (map_values(if type == "array" then map(select(bili_entry | not)) else . end) | with_entries(select(.value != [])))
-    else . end)
+  del(.enabledPlugins, .extraKnownMarketplaces)
   | (if .hooks == {} then del(.hooks) else . end)
   | (if .env == {} then del(.env) else . end);
 def machine:
-  {env: (if (.env | type) == "object" then .env | with_entries(select(owned_env)) else {} end),
-   hooks: (if (.hooks | type) == "object" then
-      .hooks | map_values(if type == "array" then map(select(bili_entry)) else [] end) | with_entries(select(.value != []))
-    else {} end)}
-  + (if has("enabledPlugins") then {enabledPlugins} else {} end)
+  (if has("enabledPlugins") then {enabledPlugins} else {} end)
   + (if has("extraKnownMarketplaces") then {extraKnownMarketplaces} else {} end);
-def with_machine($m):
-  (if ($m.env | length) > 0 then .env = ((.env // {}) + $m.env) else . end)
-  | reduce ($m.hooks | to_entries[]) as $e (.; .hooks[$e.key] = ((.hooks[$e.key] // []) + $e.value))
-  | . + ($m | del(.env, .hooks));
+def with_machine($m): . + $m;
 '
 
 json_object() { jq -e 'type == "object"' "$1" >/dev/null 2>&1; }
 
 stripped() { jq -S "$SETTINGS_JQ strip" "$1"; }
 
-# Repo settings.json with the bili/CLI parts of FILE (if given) added back.
+# Repo settings.json with the CLI parts of FILE (if given) added back.
 settings_desired() {
-  local m='{"env":{},"hooks":{}}'
+  local m='{}'
   [[ -n $1 ]] && m="$(jq -c "$SETTINGS_JQ machine" "$1")"
   jq --argjson m "$m" "$SETTINGS_JQ strip | with_machine(\$m)" "$REPO/agents/claude/settings.json"
 }
@@ -645,7 +621,7 @@ write_file() {
   fi
 }
 
-# Backs up the live settings.json and writes the repo version, keeping its bili/CLI parts.
+# Backs up the live settings.json and writes the repo version, keeping its CLI parts.
 settings_restore() {
   local desired from="" bak
   json_object "$claude_settings" && from="$claude_settings"
@@ -670,10 +646,10 @@ settings_adopt() {
     return 1
   }
   write_file "$src" "$content"
-  echo "$claude_settings: adopted into $src (bili/plugin entries left out)"
+  echo "$claude_settings: adopted into $src (plugin entries left out)"
 }
 
-# ~/.claude/settings.json is a per-user copy of the repo file plus what bili and the claude CLI add.
+# ~/.claude/settings.json is a per-user copy of the repo file plus what the claude CLI adds.
 settings_file() {
   local dest="$claude_settings" src="$REPO/agents/claude/settings.json" answer=s desired from=""
   json_object "$src" || die "$src: not a JSON object"
@@ -697,7 +673,7 @@ settings_file() {
   elif json_object "$dest" && [[ "$(stripped "$dest")" == "$(stripped "$src")" ]]; then
     extra_ok "$dest"
   else
-    echo "$dest: differs from $src (bili/plugin entries ignored):"
+    echo "$dest: differs from $src (plugin entries ignored):"
     if json_object "$dest"; then
       diff -u <(stripped "$src") <(stripped "$dest") || true
     else
@@ -726,69 +702,7 @@ settings_file() {
   fi
 }
 
-bili_port="$(jq -r '.claude.nativePort // 18790' "$REPO/agents/claude/bili.json")" || die "agents/claude/bili.json: invalid JSON"
-user="$(id -un)"
-[[ -n ${BILI_PORTS[$user]:-} ]] && bili_port="${BILI_PORTS[$user]}"
-
-# Starts the externally managed bili-proxy user unit; restarts it if CHANGED=1 (it must re-read the config).
-# --no-pager: without it systemd 260 here spawns a missing pager and exits 141 (SIGPIPE).
-bili_service() {
-  local changed="$1" verb=start
-  command -v systemctl >/dev/null 2>&1 || return 0
-  if ! systemctl --user cat --no-pager bili-proxy.service >/dev/null 2>&1; then
-    ((changed)) && echo "bili-proxy: no user unit or no user bus; start it with systemctl --user start bili-proxy"
-    return 0
-  fi
-  ((changed)) && verb=restart
-  # is-active: a failed unit condition still makes start/restart exit 0.
-  if systemctl --user "$verb" bili-proxy.service && systemctl --user is-active -q bili-proxy.service; then
-    ((changed)) && echo "bili-proxy: restarted (in-flight requests were dropped)"
-  else
-    echo "bili-proxy: $verb failed (systemctl --user status bili-proxy)"
-  fi
-  return 0
-}
-
-# The bili config is the repo's with this user's port.
-bili_file() {
-  local dest="$bili_config" src="$REPO/agents/claude/bili.json" desired bak="" note=""
-  desired="$(jq --argjson p "$bili_port" '.claude.nativePort = $p' "$src")" || die "$src: invalid JSON"
-  if [[ -f $dest && ! -L $dest ]] && jq -e --argjson d "$desired" '. == $d' "$dest" >/dev/null 2>&1; then
-    extra_ok "$dest"
-    ((check)) || bili_service 0
-    return
-  fi
-  if [[ -e $dest && ! -L $dest ]]; then
-    echo "$dest: differs from $src with port $bili_port:"
-    diff -u <(printf '%s\n' "$desired") "$dest" || true
-  fi
-  if ((check)); then
-    if [[ -L $dest ]]; then
-      extra_problem "$dest" "is a link (setup.sh converts it to a copy)"
-    elif [[ -e $dest ]]; then
-      extra_problem "$dest" "setup.sh rewrites it"
-    else
-      extra_problem "$dest" "missing (setup.sh writes it)"
-    fi
-    return
-  fi
-  if [[ -e $dest && ! -L $dest ]]; then
-    bak="$(backup "$dest")"
-    note="moved to $bak, "
-  fi
-  write_file "$dest" "$desired"
-  extra_done "$dest" "${note}written from $src (port $bili_port)"
-  bili_service 1
-}
-
 # --- claude extras -------------------------------------------------------------
-
-# Depends on what `bili plugin install claude` writes; if bili changes that, every run reinstalls it.
-bili_ready() {
-  [[ -f $claude_settings && -f $claude_json ]] || return 1
-  jq -e --arg p "http://127.0.0.1:$bili_port/" '.env.ANTHROPIC_BASE_URL // "" | startswith($p)' "$claude_settings" >/dev/null 2>&1 \
-    && jq -e --arg p "http://127.0.0.1:$bili_port" '.mcpServers.bili.env.BILI_MCP_PROXY == $p' "$claude_json" >/dev/null 2>&1
-}
 
 # mcp.json with leading "~/" in string values expanded to $HOME/. On Windows, npx
 # servers run through "cmd /c" (npx is a .cmd script that claude can't spawn directly).
@@ -838,15 +752,6 @@ marketplace_points_at() {
 
 claude_extras() {
   local name desired current mcp_all marketplace_list plugin_json plugin_list plugin_enabled entry id source marketplace_path
-
-  if bili_ready; then
-    extra_ok "bili"
-  elif ((check)); then
-    extra_problem "bili" "not set up (run setup.sh claude)"
-  else
-    bili plugin install claude </dev/null
-    extra_done "bili" "installed claude integration"
-  fi
 
   if jq -e 'has("basic-memory")' "$REPO/agents/claude/mcp.json" >/dev/null 2>&1; then
     if command -v basic-memory >/dev/null 2>&1; then
@@ -1092,7 +997,7 @@ prune_marketplaces() {
 prune_mcp() {
   local name project declared
   [[ -f $claude_json ]] || return 0
-  declared="$(jq -r 'keys[]' "$REPO/agents/claude/mcp.json")"$'\nbili'
+  declared="$(jq -r 'keys[]' "$REPO/agents/claude/mcp.json")"
   while IFS= read -r name; do
     grep -Fxq -- "$name" <<<"$declared" && continue
     if ((check)); then
@@ -1322,11 +1227,6 @@ pi_prune() {
 }
 
 install_tools() {
-  if ! command -v bili >/dev/null 2>&1; then
-    npm install -g --prefix "$npm_prefix" "$BILI_PACKAGE" || die "npm install of $BILI_PACKAGE failed"
-    changed=$((changed + 1))
-    echo "bili: installed $BILI_PACKAGE"
-  fi
   if jq -e 'has("basic-memory")' "$REPO/agents/claude/mcp.json" >/dev/null 2>&1 && ! command -v basic-memory >/dev/null 2>&1; then
     uv tool install --managed-python basic-memory </dev/null || die "uv tool install of basic-memory failed"
     changed=$((changed + 1))

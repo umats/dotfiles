@@ -15,8 +15,8 @@ fail() {
 # --- stubs ------------------------------------------------------------------
 
 write_stubs() {
-  local stub="$1" templates="$2"
-  mkdir -p "$stub" "$templates"
+  local stub="$1"
+  mkdir -p "$stub"
 
   cat >"$stub/claude" <<'EOF'
 #!/usr/bin/env bash
@@ -88,40 +88,8 @@ if [[ $1 == uninstall ]]; then
     rm -f "$tmp"
     rm -rf "${dir:?}/node_modules/$pkg"
   done
-  exit 0
 fi
-# npm install -g --prefix PREFIX PKG@VERSION
-prefix="$4"; pkg="${5%@*}"
-mkdir -p "$prefix/bin"
-case "$pkg" in
-  billion-context) cp "$STUB_TEMPLATES/bili" "$prefix/bin/bili" ;;
-esac
 exit 0
-EOF
-
-  cat >"$templates/bili" <<'EOF'
-#!/usr/bin/env bash
-echo "bili $*" >>"$HOME/calls.log"
-[[ "$1 ${2:-} ${3:-}" == "plugin install claude" ]] || exit 0
-f="$HOME/.claude/settings.json"; CJ="$HOME/.claude.json"
-port=$(jq -r '.claude.nativePort // 18790' "${XDG_CONFIG_HOME:-$HOME/.config}/billion-context/billion-context.json")
-mkdir -p "$HOME/.claude"
-[[ -e $f ]] || echo '{}' >"$f"
-tmp=$(mktemp)
-# like bili: replaces its managed env keys and hook group
-jq --arg u "http://127.0.0.1:$port/bili/https://api.anthropic.com" '.env.ANTHROPIC_BASE_URL=$u | .env.DISABLE_AUTO_COMPACT="1"
-  | .hooks.SessionStart = ([.hooks.SessionStart[]? | select(any(.hooks[]?; .command | contains("billion-context/")) | not)]
-    + [{hooks:[{type:"command",command:"node /x/billion-context/dist/boot.js"}]}])' "$f" >"$tmp"
-cat "$tmp" >"$f"; rm -f "$tmp"
-[[ -f $CJ ]] || echo '{}' >"$CJ"
-tmp=$(mktemp)
-jq --arg p "http://127.0.0.1:$port" '.mcpServers.bili={command:"bili",env:{BILI_MCP_PROXY:$p}}' "$CJ" >"$tmp" && cat "$tmp" >"$CJ"; rm -f "$tmp"
-exit 0
-EOF
-
-  cat >"$stub/id" <<'EOF'
-#!/usr/bin/env bash
-echo "${STUB_USER:-tester}"
 EOF
 
   # uv is a stub in $STUB only (never in TOOL_NAMES: that would link the real uv).
@@ -136,13 +104,6 @@ if [[ "$*" == "tool install --managed-python basic-memory" ]]; then
 fi
 exit 0
 EOF
-  cat >"$stub/systemctl" <<'EOF2'
-#!/usr/bin/env bash
-echo "systemctl $*" >>"$HOME/calls.log"
-[[ $2 == cat && ${STUB_BILI_UNIT:-} != 1 ]] && exit 1
-[[ $2 == is-active && ${STUB_BILI_INACTIVE:-} == 1 ]] && exit 3
-exit 0
-EOF2
   # ssh: logs its options and target, then runs the command like a remote non-login shell
   # would: in the target's own fake HOME (STUB_SSH_ROOT/<target>).
   cat >"$stub/ssh" <<'EOF3'
@@ -173,7 +134,7 @@ EOF3
 echo "$1" >>"$HOME/loginsh.log"
 exec "${STUB_REAL_ZSH:-sh}" -c "$2"
 EOF3
-  chmod +x "$stub"/* "$templates"/*
+  chmod +x "$stub"/*
 }
 
 # --- environment ------------------------------------------------------------
@@ -195,10 +156,10 @@ new_env() {
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home"
   mkdir -p "$HOME"
-  unset STUB_BILI_UNIT STUB_BILI_INACTIVE STUB_NPM_FAIL STUB_UV_FAIL STUB_USER STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL STUB_SSH_FAIL
-  export STUB_FIXTURES="$HERE/fixtures" STUB_TEMPLATES="$T/templates"
+  unset STUB_NPM_FAIL STUB_UV_FAIL STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL STUB_SSH_FAIL
+  export STUB_FIXTURES="$HERE/fixtures"
   STUB="$T/stub"
-  write_stubs "$STUB" "$STUB_TEMPLATES"
+  write_stubs "$STUB"
   make_tools_dir "$T/tools"
   TPATH="$STUB:$T/tools"
 
@@ -211,7 +172,6 @@ new_env() {
   done
   echo '{"packages":[]}' >"$REPOX/agents/pi/settings.json"
   echo '{"env":{"DISABLE_TELEMETRY":"1"}}' >"$REPOX/agents/claude/settings.json"
-  echo '{"claude":{"nativePort":18790}}' >"$REPOX/agents/claude/bili.json"
   echo '{"rea":{"command":"~/bin/rea"},"basic-memory":{"command":"basic-memory","args":["mcp"]}}' >"$REPOX/agents/claude/mcp.json"
   echo "agent" >"$REPOX/agents/claude/agents/a.md"
   echo "zshrc" >"$REPOX/home/.zshrc"
@@ -255,10 +215,9 @@ test_fresh_home_links_all() {
   local dest src
   while read -r dest src; do assert_link_to "$dest" "$src"; done < <(ALL_LINKS)
   [[ "$(jq -r '.mcpServers.rea.command' "$HOME/.claude.json")" == "$HOME/bin/rea" ]] || fail "rea command not expanded"
-  local s="$HOME/.claude/settings.json" b="$HOME/.config/billion-context/billion-context.json"
-  [[ -f $s && ! -L $s && -f $b && ! -L $b ]] || fail "settings/bili config not plain files"
-  jq -e '.env.DISABLE_TELEMETRY == "1" and (.env.ANTHROPIC_BASE_URL | startswith("http://127.0.0.1:18790/")) and .enabledPlugins["ponytail@ponytail"]' "$s" >/dev/null || fail "settings wrong: $(cat "$s")"
-  [[ "$(jq '.claude.nativePort' "$b")" == 18790 ]] || fail "bili port wrong"
+  local s="$HOME/.claude/settings.json"
+  [[ -f $s && ! -L $s ]] || fail "settings not a plain file"
+  jq -e '.env == {"DISABLE_TELEMETRY":"1"} and .enabledPlugins["ponytail@ponytail"]' "$s" >/dev/null || fail "settings wrong: $(cat "$s")"
   [[ -z "$(git -C "$REPOX" status --porcelain)" ]] || fail "repo changed: $(git -C "$REPOX" status --porcelain)"
 }
 
@@ -309,22 +268,13 @@ test_second_run_is_noop() {
   run_setup all
   assert_rc 0
   ! grep -Eq ' (install|add|add-json|remove|uninstall)( |$)' "$HOME/calls.log" || fail "second run changed things: $(cat "$HOME/calls.log")"
-  ! grep -Eq '^(bili|npm|uv) ' "$HOME/calls.log" || fail "second run called bili/npm/uv"
+  ! grep -Eq '^(npm|uv) ' "$HOME/calls.log" || fail "second run called npm/uv"
   compgen -G "$HOME/.claude/*.bak-*" >/dev/null && fail "backup created"
   assert_out '0 changed'
   [[ -z "$(git -C "$REPOX" status --porcelain)" ]] || fail "repo changed"
 }
 
-test_npm_failure_links_nothing() {
-  new_env
-  export STUB_NPM_FAIL=1
-  run_setup all
-  assert_rc 1
-  [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
-  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
-}
-
-test_settings_link_migrated_keeping_bili_parts() {
+test_settings_link_migrated_keeping_plugin_parts() {
   settle
   local s="$HOME/.claude/settings.json" before
   before="$(jq -S . "$s")"
@@ -339,9 +289,9 @@ test_settings_link_migrated_keeping_bili_parts() {
   assert_rc 0
   assert_out 'link replaced by a copy'
   [[ -f $s && ! -L $s ]] || fail "still a link"
-  [[ "$(jq -S . "$s")" == "$before" ]] || fail "bili/plugin parts lost: $(cat "$s")"
+  [[ "$(jq -S . "$s")" == "$before" ]] || fail "plugin parts lost: $(cat "$s")"
+  jq -e '.enabledPlugins["ponytail@ponytail"]' "$s" >/dev/null || fail "enabledPlugins lost: $(cat "$s")"
   cmp -s "$T/repo-copy" "$REPOX/agents/claude/settings.json" || fail "repo file written"
-  ! grep -q '^bili ' "$HOME/calls.log" || fail "bili reinstalled"
   git -C "$REPOX" checkout -q agents/claude/settings.json
   run_setup all
   assert_rc 0
@@ -359,8 +309,7 @@ test_settings_local_edit_restored_or_adopted() {
   assert_rc 0
   local b=("$s".bak-*)
   jq -e '.theme == "light"' "${b[0]}" >/dev/null || fail "edit not backed up"
-  jq -e '(has("theme") | not) and (.env.ANTHROPIC_BASE_URL | startswith("http://127.0.0.1:18790/")) and .enabledPlugins["ponytail@ponytail"] and (.hooks.SessionStart | length == 1)' "$s" >/dev/null || fail "restore lost bili/plugin parts: $(cat "$s")"
-  ! grep -q '^bili ' "$HOME/calls.log" || fail "bili reinstalled"
+  jq -e '(has("theme") | not) and .enabledPlugins["ponytail@ponytail"]' "$s" >/dev/null || fail "restore lost plugin parts: $(cat "$s")"
   jq '.theme = "light"' "$s" >"$tmp" && cp "$tmp" "$s"
   ANSWER=a run_setup all --check
   assert_rc 0
@@ -374,27 +323,26 @@ test_settings_invalid_json_rewritten() {
   assert_rc 0
   local b=("$HOME"/.claude/settings.json.bak-*)
   [[ "$(cat "${b[0]}")" == nope ]] || fail "not backed up"
-  jq -e '.env.ANTHROPIC_BASE_URL' "$HOME/.claude/settings.json" >/dev/null || fail "bili not reinstalled"
+  jq -e '.env == {"DISABLE_TELEMETRY":"1"}' "$HOME/.claude/settings.json" >/dev/null || fail "not rewritten from repo: $(cat "$HOME/.claude/settings.json")"
   run_setup all
   assert_out '0 changed'
 }
 
-test_bili_port_per_user() {
+test_settings_bili_leftovers_dropped() {
   settle
-  export STUB_USER=umats
+  local s="$HOME/.claude/settings.json" tmp="$T/tmp.json"
+  jq '.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:18790/bili/https://api.anthropic.com" | .env.DISABLE_AUTO_COMPACT = "0"
+    | .hooks.SessionStart = [{hooks:[{type:"command",command:"node /x/billion-context/dist/boot.js"}]}]' "$s" >"$tmp" && cp "$tmp" "$s"
   run_setup all --check
   assert_rc 2
-  assert_out 'bili: not set up'
-  assert_out 'billion-context.json: setup.sh rewrites it'
+  assert_out 'ANTHROPIC_BASE_URL'
   run_setup all
   assert_rc 0
-  [[ "$(jq '.claude.nativePort' "$HOME/.config/billion-context/billion-context.json")" == 18791 ]] || fail "port not 18791"
-  jq -e '.env.ANTHROPIC_BASE_URL | startswith("http://127.0.0.1:18791/")' "$HOME/.claude/settings.json" >/dev/null || fail "BASE_URL port"
-  [[ "$(jq -r '.mcpServers.bili.env.BILI_MCP_PROXY' "$HOME/.claude.json")" == http://127.0.0.1:18791 ]] || fail "mcp port"
-  [[ "$(jq '.hooks.SessionStart | length' "$HOME/.claude/settings.json")" == 1 ]] || fail "bili hooks duplicated"
+  local b=("$s".bak-*)
+  jq -e '.env.ANTHROPIC_BASE_URL' "${b[0]}" >/dev/null || fail "old settings not backed up"
+  jq -e '.env == {"DISABLE_TELEMETRY":"1"} and (has("hooks") | not) and .enabledPlugins["ponytail@ponytail"]' "$s" >/dev/null || fail "leftovers kept: $(cat "$s")"
   run_setup all
   assert_out '0 changed'
-  [[ "$(jq '.claude.nativePort' "$REPOX/agents/claude/bili.json")" == 18790 ]] || fail "repo bili.json changed"
 }
 
 test_mcp_changed_config_reapplied() {
@@ -498,11 +446,11 @@ test_real_dir_backed_up() {
 test_new_machine_no_claude_json() {
   new_env
   mkdir -p "$HOME/.claude"
-  echo '{"env":{"DISABLE_TELEMETRY":"1","ANTHROPIC_BASE_URL":"http://127.0.0.1:18790/bili/x"}}' >"$HOME/.claude/settings.json"
+  echo '{"env":{"DISABLE_TELEMETRY":"1"}}' >"$HOME/.claude/settings.json"
   [[ ! -e $HOME/.claude.json ]] || fail "precondition"
   run_setup all
   assert_rc 0
-  [[ "$(grep -c '^bili plugin install claude' "$HOME/calls.log")" == 1 ]] || fail "bili installer not called exactly once"
+  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,rea ]] || fail "servers not registered: $(cat "$HOME/.claude.json")"
   assert_out 'login PATH'
 }
 
@@ -560,7 +508,7 @@ test_pi_only_touches_pi() {
   run_setup pi
   assert_rc 0
   [[ ! -e $HOME/.claude && ! -e $HOME/.config && ! -e $HOME/.claude.json ]] || fail "claude files created"
-  [[ ! -f $HOME/calls.log ]] || ! grep -Eq '^(claude|bili|npm|uv) ' "$HOME/calls.log" || fail "claude tools called"
+  [[ ! -f $HOME/calls.log ]] || ! grep -Eq '^(claude|npm|uv) ' "$HOME/calls.log" || fail "claude tools called"
   assert_link_to "$HOME/.pi/agent/settings.json" "$REPOX/agents/pi/settings.json"
 }
 
@@ -641,7 +589,7 @@ test_prune_agentmemory_mcp() {
   run_setup all
   assert_rc 0
   grep -Fxq 'claude mcp remove --scope user agentmemory' "$HOME/calls.log" || fail "agentmemory not removed"
-  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,bili,rea ]] || fail "wrong servers left"
+  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,rea ]] || fail "wrong servers left"
 }
 
 # --- prune tests ------------------------------------------------------------
@@ -936,7 +884,7 @@ test_prune_user_mcp() {
   run_setup all
   assert_rc 0
   grep -Fxq 'claude mcp remove --scope user code-review-graph' "$HOME/calls.log" || fail "not removed"
-  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,bili,rea ]] || fail "wrong servers left: $(jq -c .mcpServers "$HOME/.claude.json")"
+  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,rea ]] || fail "wrong servers left: $(jq -c .mcpServers "$HOME/.claude.json")"
   run_setup all --check
   assert_rc 0
 }
@@ -989,18 +937,19 @@ test_prune_claude_dirs_moved_and_kept() {
   assert_rc 2
   assert_out 'skill foo'
   assert_out 'command mine.md'
+  assert_out 'command acp-cache.md'
   assert_out 'rule r.md'
   [[ -d $HOME/.claude/skills/foo ]] || fail "moved in check mode"
   run_setup all
   assert_rc 0
   find_pruned
   [[ "$(cat "$PRUNED/.claude/skills/foo/SKILL.md")" == s ]] || fail "skill not in pruned dir"
-  [[ -f $PRUNED/.claude/commands/mine.md && -f $PRUNED/.claude/rules/r.md ]] || fail "entries not in pruned dir"
+  [[ -f $PRUNED/.claude/commands/mine.md && -f $PRUNED/.claude/commands/acp-cache.md && -f $PRUNED/.claude/rules/r.md ]] || fail "entries not in pruned dir"
   local kept
-  for kept in skills/synced skills/orca-cli skills/.hidden commands/acp-cache.md hooks/herdr-agent-state.sh; do
+  for kept in skills/synced skills/orca-cli skills/.hidden hooks/herdr-agent-state.sh; do
     [[ -e $HOME/.claude/$kept ]] || fail "$kept was moved"
   done
-  [[ ! -e $HOME/.claude/skills/foo && ! -e $HOME/.claude/commands/mine.md ]] || fail "extras still in place"
+  [[ ! -e $HOME/.claude/skills/foo && ! -e $HOME/.claude/commands/mine.md && ! -e $HOME/.claude/commands/acp-cache.md ]] || fail "extras still in place"
   run_setup all
   assert_rc 0
   assert_out '0 changed'
@@ -1250,32 +1199,6 @@ test_pi_prune_skipped_when_settings_was_plain_file() {
   run_setup pi
   assert_rc 0
   grep -q '^npm uninstall' "$HOME/calls.log" || fail "second run did not prune"
-}
-
-test_bili_proxy_service() {
-  jq -e '.native.attachExternal == true' "$SOURCE_REPO/agents/claude/bili.json" >/dev/null || fail "repo bili.json lacks native.attachExternal"
-  new_env
-  export STUB_BILI_UNIT=1
-  run_setup claude
-  assert_rc 0
-  grep -Fxq 'systemctl --user cat --no-pager bili-proxy.service' "$HOME/calls.log" || fail "cat without --no-pager"
-  grep -Fxq 'systemctl --user restart bili-proxy.service' "$HOME/calls.log" || fail "no restart: $(cat "$HOME/calls.log")"
-  assert_out 'bili-proxy: restarted'
-  : >"$HOME/calls.log"
-  run_setup claude
-  assert_rc 0
-  grep -Fxq 'systemctl --user start bili-proxy.service' "$HOME/calls.log" || fail "no start: $(cat "$HOME/calls.log")"
-  ! grep -q 'systemctl --user restart' "$HOME/calls.log" || fail "second run restarted"
-  new_env
-  run_setup claude
-  assert_rc 0
-  ! grep -Eq 'systemctl --user (restart|start)' "$HOME/calls.log" || fail "started without unit"
-  assert_out 'bili-proxy: no user unit'
-  new_env
-  export STUB_BILI_UNIT=1 STUB_BILI_INACTIVE=1
-  run_setup claude
-  assert_rc 0
-  assert_out 'bili-proxy: restart failed'
 }
 
 # --- home -------------------------------------------------------------------
