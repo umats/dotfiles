@@ -92,18 +92,6 @@ fi
 exit 0
 EOF
 
-  # uv is a stub in $STUB only (never in TOOL_NAMES: that would link the real uv).
-  cat >"$stub/uv" <<'EOF'
-#!/usr/bin/env bash
-echo "uv $*" >>"$HOME/calls.log"
-[[ ${STUB_UV_FAIL:-} == 1 ]] && { echo "uv: simulated failure" >&2; exit 1; }
-if [[ "$*" == "tool install --managed-python basic-memory" ]]; then
-  mkdir -p "$HOME/.local/bin"
-  printf '#!/usr/bin/env bash\nexit 0\n' >"$HOME/.local/bin/basic-memory"
-  chmod +x "$HOME/.local/bin/basic-memory"
-fi
-exit 0
-EOF
   # ssh: logs its options and target, then runs the command like a remote non-login shell
   # would: in the target's own fake HOME (STUB_SSH_ROOT/<target>).
   cat >"$stub/ssh" <<'EOF3'
@@ -156,7 +144,7 @@ new_env() {
   trap 'rm -rf "$T"' EXIT
   export HOME="$T/home"
   mkdir -p "$HOME"
-  unset STUB_NPM_FAIL STUB_UV_FAIL STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL STUB_SSH_FAIL
+  unset STUB_NPM_FAIL STUB_IGNORE_REMOVE STUB_IGNORE_UNINSTALL STUB_SSH_FAIL
   export STUB_FIXTURES="$HERE/fixtures"
   STUB="$T/stub"
   write_stubs "$STUB"
@@ -172,7 +160,7 @@ new_env() {
   done
   echo '{"packages":[]}' >"$REPOX/agents/pi/settings.json"
   echo '{"env":{"DISABLE_TELEMETRY":"1"}}' >"$REPOX/agents/claude/settings.json"
-  echo '{"rea":{"command":"~/bin/rea"},"basic-memory":{"command":"basic-memory","args":["mcp"]}}' >"$REPOX/agents/claude/mcp.json"
+  echo '{"rea":{"command":"~/bin/rea"}}' >"$REPOX/agents/claude/mcp.json"
   echo "agent" >"$REPOX/agents/claude/agents/a.md"
   echo "zshrc" >"$REPOX/home/.zshrc"
   echo "conf" >"$REPOX/home/.config/app/conf"
@@ -268,7 +256,7 @@ test_second_run_is_noop() {
   run_setup all
   assert_rc 0
   ! grep -Eq ' (install|add|add-json|remove|uninstall)( |$)' "$HOME/calls.log" || fail "second run changed things: $(cat "$HOME/calls.log")"
-  ! grep -Eq '^(npm|uv) ' "$HOME/calls.log" || fail "second run called npm/uv"
+  ! grep -Eq '^npm ' "$HOME/calls.log" || fail "second run called npm"
   compgen -G "$HOME/.claude/*.bak-*" >/dev/null && fail "backup created"
   assert_out '0 changed'
   [[ -z "$(git -C "$REPOX" status --porcelain)" ]] || fail "repo changed"
@@ -450,8 +438,7 @@ test_new_machine_no_claude_json() {
   [[ ! -e $HOME/.claude.json ]] || fail "precondition"
   run_setup all
   assert_rc 0
-  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,rea ]] || fail "servers not registered: $(cat "$HOME/.claude.json")"
-  assert_out 'login PATH'
+  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == rea ]] || fail "servers not registered: $(cat "$HOME/.claude.json")"
 }
 
 test_disabled_plugin_enabled() {
@@ -508,78 +495,10 @@ test_pi_only_touches_pi() {
   run_setup pi
   assert_rc 0
   [[ ! -e $HOME/.claude && ! -e $HOME/.config && ! -e $HOME/.claude.json ]] || fail "claude files created"
-  [[ ! -f $HOME/calls.log ]] || ! grep -Eq '^(claude|npm|uv) ' "$HOME/calls.log" || fail "claude tools called"
+  [[ ! -f $HOME/calls.log ]] || ! grep -Eq '^(claude|npm) ' "$HOME/calls.log" || fail "claude tools called"
   assert_link_to "$HOME/.pi/agent/settings.json" "$REPOX/agents/pi/settings.json"
 }
 
-test_basic_memory_installed_once() {
-  new_env
-  run_setup all
-  assert_rc 0
-  assert_out 'basic-memory: installed'
-  [[ "$(grep -Fxc 'uv tool install --managed-python basic-memory' "$HOME/calls.log")" == 1 ]] || fail "uv install not called exactly once: $(cat "$HOME/calls.log")"
-  [[ -x $HOME/.local/bin/basic-memory ]] || fail "basic-memory not installed"
-  [[ "$(jq -c '.mcpServers["basic-memory"]' "$HOME/.claude.json")" == '{"command":"basic-memory","args":["mcp"]}' ]] || fail "basic-memory not registered: $(jq -c .mcpServers "$HOME/.claude.json")"
-  : >"$HOME/calls.log"
-  run_setup all
-  assert_rc 0
-  ! grep -q '^uv ' "$HOME/calls.log" || fail "second run called uv"
-}
-
-test_check_works_without_uv() {
-  new_env
-  run_setup all
-  assert_rc 0
-  rm "$STUB/uv"
-  run_setup all --check
-  assert_rc 0
-}
-
-test_apply_without_uv_fails_early() {
-  new_env
-  rm "$STUB/uv"
-  run_setup all
-  assert_rc 1
-  assert_out uv
-  [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
-  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
-  [[ ! -e $HOME/.claude.json ]] || fail "claude config changed"
-}
-
-test_basic_memory_install_failure_changes_nothing_later() {
-  new_env
-  export STUB_UV_FAIL=1
-  run_setup all
-  assert_rc 1
-  assert_out 'uv tool install of basic-memory failed'
-  [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
-  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
-  [[ ! -e $HOME/.claude.json ]] || fail "claude config changed"
-}
-
-test_basic_memory_not_on_path_after_install_dies() {
-  new_env
-  cat >"$STUB/uv" <<'EOF'
-#!/usr/bin/env bash
-echo "uv $*" >>"$HOME/calls.log"
-exit 0
-EOF
-  run_setup all
-  assert_rc 1
-  assert_out 'basic-memory not on PATH after install'
-  [[ -z "$(find "$HOME" -type l)" ]] || fail "links were created"
-  [[ ! -e $HOME/.claude/settings.json ]] || fail "settings written"
-}
-
-test_check_reports_missing_basic_memory() {
-  new_env
-  run_setup all
-  assert_rc 0
-  rm "$HOME/.local/bin/basic-memory"
-  run_setup all --check
-  assert_rc 2
-  assert_out 'basic-memory: not installed'
-}
 
 test_prune_agentmemory_mcp() {
   new_env
@@ -589,7 +508,7 @@ test_prune_agentmemory_mcp() {
   run_setup all
   assert_rc 0
   grep -Fxq 'claude mcp remove --scope user agentmemory' "$HOME/calls.log" || fail "agentmemory not removed"
-  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,rea ]] || fail "wrong servers left"
+  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == rea ]] || fail "wrong servers left"
 }
 
 # --- prune tests ------------------------------------------------------------
@@ -884,7 +803,7 @@ test_prune_user_mcp() {
   run_setup all
   assert_rc 0
   grep -Fxq 'claude mcp remove --scope user code-review-graph' "$HOME/calls.log" || fail "not removed"
-  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == basic-memory,rea ]] || fail "wrong servers left: $(jq -c .mcpServers "$HOME/.claude.json")"
+  [[ "$(jq -r '.mcpServers | keys | join(",")' "$HOME/.claude.json")" == rea ]] || fail "wrong servers left: $(jq -c .mcpServers "$HOME/.claude.json")"
   run_setup all --check
   assert_rc 0
 }
@@ -936,6 +855,7 @@ test_prune_claude_dirs_moved_and_kept() {
   run_setup all --check
   assert_rc 2
   assert_out 'skill foo'
+  assert_out 'skill orca-cli'
   assert_out 'command mine.md'
   assert_out 'command acp-cache.md'
   assert_out 'rule r.md'
@@ -944,12 +864,12 @@ test_prune_claude_dirs_moved_and_kept() {
   assert_rc 0
   find_pruned
   [[ "$(cat "$PRUNED/.claude/skills/foo/SKILL.md")" == s ]] || fail "skill not in pruned dir"
-  [[ -f $PRUNED/.claude/commands/mine.md && -f $PRUNED/.claude/commands/acp-cache.md && -f $PRUNED/.claude/rules/r.md ]] || fail "entries not in pruned dir"
+  [[ -f $PRUNED/.claude/commands/mine.md && -f $PRUNED/.claude/commands/acp-cache.md && -f $PRUNED/.claude/rules/r.md && -d $PRUNED/.claude/skills/orca-cli ]] || fail "entries not in pruned dir"
   local kept
-  for kept in skills/synced skills/orca-cli skills/.hidden hooks/herdr-agent-state.sh; do
+  for kept in skills/synced skills/.hidden hooks/herdr-agent-state.sh; do
     [[ -e $HOME/.claude/$kept ]] || fail "$kept was moved"
   done
-  [[ ! -e $HOME/.claude/skills/foo && ! -e $HOME/.claude/commands/mine.md && ! -e $HOME/.claude/commands/acp-cache.md ]] || fail "extras still in place"
+  [[ ! -e $HOME/.claude/skills/foo && ! -e $HOME/.claude/skills/orca-cli && ! -e $HOME/.claude/commands/mine.md && ! -e $HOME/.claude/commands/acp-cache.md ]] || fail "extras still in place"
   run_setup all
   assert_rc 0
   assert_out '0 changed'
@@ -1152,9 +1072,9 @@ test_pi_prune_files_moved_and_kept() {
   run_setup pi
   assert_rc 0
   find_pruned
-  [[ -f $PRUNED/.pi/agent/extensions/foo.ts && -f $PRUNED/.pi/agent/prompts/p.md && -f $PRUNED/.pi/agent/skills/foo/SKILL.md ]] || fail "not in pruned dir"
-  [[ ! -e $a/extensions/foo.ts ]] || fail "extra still in place"
-  [[ -f $a/extensions/orca-x.ts && -f $a/extensions/herdr-agent-state.ts && -f $a/extensions/.hidden.ts ]] || fail "kept file moved"
+  [[ -f $PRUNED/.pi/agent/extensions/foo.ts && -f $PRUNED/.pi/agent/extensions/orca-x.ts && -f $PRUNED/.pi/agent/prompts/p.md && -f $PRUNED/.pi/agent/skills/foo/SKILL.md ]] || fail "not in pruned dir"
+  [[ ! -e $a/extensions/foo.ts && ! -e $a/extensions/orca-x.ts ]] || fail "extra still in place"
+  [[ -f $a/extensions/herdr-agent-state.ts && -f $a/extensions/.hidden.ts ]] || fail "kept file moved"
   run_setup pi --check
   assert_rc 0
 }
@@ -1215,7 +1135,6 @@ test_home_links_tracked_files() {
   assert_out '0 changed, 2 ok'
   run_setup home --check
   assert_rc 0
-  ! grep -Fq 'login PATH' "$T/out" || fail "PATH warning shown for home"
 }
 
 test_home_untracked_file_not_linked() {

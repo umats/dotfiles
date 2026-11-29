@@ -10,15 +10,5 @@
     "env": {
       "REA_JADX_MCP_JAR": "/home/tsubus/.local/share/jadx-headless-mcp/0.7.1/jadx-headless-mcp-0.7.1-all.jar"
     }
-  },
-  "basic-memory": {
-    "type": "stdio",
-    "command": "basic-memory",
-    "args": [
-      "mcp"
-    ],
-    "env": {
-      "BASIC_MEMORY_NO_PROMOS": "1"
-    }
   }
 }

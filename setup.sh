@@ -307,27 +307,17 @@ do_home=0
 [[ $part == claude || $part == all ]] && do_claude=1
 [[ $part == home || $part == all ]] && do_home=1
 
-# Only the claude part installs into ~/.local/bin; check the PATH the user started with.
-if ((do_claude)); then
-  case ":$PATH:" in
-    *":$HOME/.local/bin:"*) ;;
-    *) echo "PATH: $HOME/.local/bin is not on your login PATH; add it so basic-memory is found" ;;
-  esac
-fi
 PATH="$HOME/.local/bin:$PATH"
 
 # Claude files that are not in the repo but must never be pruned (globs on <dir>/<name>).
 KEEP_FILES=(
   'skills/synced'
-  'skills/orca-*'
-  'skills/orchestration'
   'hooks/herdr-agent-state.sh'
 )
 
 # pi files that are not in the repo but must never be pruned (globs on <dir>/<name> under ~/.pi/agent).
 PI_KEEP_FILES=(
   'extensions/herdr-agent-state.ts'
-  'extensions/orca-*.ts'
 )
 
 changed=0
@@ -347,7 +337,6 @@ die() {
 required=(jq readlink find)
 ((do_pi && !check)) && required+=(npm)
 ((do_claude)) && required+=(claude npm git)
-((do_claude && !check)) && required+=(uv)
 ((do_home)) && required+=(git)
 for tool in "${required[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || die "required tool not found: $tool"
@@ -752,14 +741,6 @@ marketplace_points_at() {
 
 claude_extras() {
   local name desired current mcp_all marketplace_list plugin_json plugin_list plugin_enabled entry id source marketplace_path
-
-  if jq -e 'has("basic-memory")' "$REPO/agents/claude/mcp.json" >/dev/null 2>&1; then
-    if command -v basic-memory >/dev/null 2>&1; then
-      extra_ok "basic-memory"
-    elif ((check)); then
-      extra_problem "basic-memory" "not installed (run setup.sh claude)"
-    fi
-  fi
 
   mcp_all="$(expanded_mcp)"
   while IFS= read -r name; do
@@ -1226,15 +1207,6 @@ pi_prune() {
   prune_pi_files
 }
 
-install_tools() {
-  if jq -e 'has("basic-memory")' "$REPO/agents/claude/mcp.json" >/dev/null 2>&1 && ! command -v basic-memory >/dev/null 2>&1; then
-    uv tool install --managed-python basic-memory </dev/null || die "uv tool install of basic-memory failed"
-    changed=$((changed + 1))
-    echo "basic-memory: installed"
-    command -v basic-memory >/dev/null 2>&1 || die "basic-memory not on PATH after install (see uv tool dir --bin)"
-  fi
-}
-
 # --- zsh plugins ---------------------------------------------------------------
 
 zsh_share="$HOME/.local/share/zsh"
@@ -1294,7 +1266,6 @@ zsh_plugins() {
 
 # --- run -----------------------------------------------------------------------
 
-((do_claude && !check)) && install_tools
 ((do_pi)) && pi_settings_state="$(link_state "$REPO/agents/pi/settings.json" "$HOME/.pi/agent/settings.json")"
 ((do_pi)) && link_pi
 ((do_pi)) && pi_prune "$pi_settings_state"

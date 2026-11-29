@@ -22,7 +22,7 @@ auto-compact, whose window is set by `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in
 
 | Memory | Where |
 |--------|-------|
-| Claude | Basic Memory MCP server (`uv tool install --managed-python basic-memory`, self-updating), notes in `~/basic-memory` |
+| Claude | Native auto-memory, `~/.claude/projects/<project>/memory` |
 | pi | `pi-memory`, `~/.pi/agent/memory` (not shared with Claude) |
 
 Telemetry is off: Claude via `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`
@@ -36,12 +36,10 @@ unavailable); pi via `enableInstallTelemetry`/`enableAnalytics: false` in
 Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`).
 
 1. **Prerequisites.** (macOS and Windows: `./setup.sh deps` installs all of this, see
-   [Installing the tools](#installing-the-tools-setupsh-deps).) `claude` and `pi` installed, plus `git`, `jq`, `npm`
-   and `uv` on `PATH` (`setup.sh` stops if one is missing). On NixOS hosts
-   `git`/`jq`/`uv` come from `base/core.nix` in `~/iac/nixos`, and the
+   [Installing the tools](#installing-the-tools-setupsh-deps).) `claude` and `pi` installed, plus `git`, `jq` and `npm`
+   on `PATH` (`setup.sh` stops if one is missing). On NixOS hosts
+   `git`/`jq` come from `base/core.nix` in `~/iac/nixos`, and the
    `roles/ai-cli` role provides the LSP servers the Claude LSP plugins use.
-   `~/.local/bin` must be on your login `PATH` (basic-memory is
-   installed there); `setup.sh claude` warns if it isn't.
 2. **Clone to `~/iac/dotfiles`.** (`agents/claude/mcp.json` has an absolute
    `/home/tsubus/...` path for the rea server.)
    ```bash

@@ -13,9 +13,10 @@
 ## Subagents and dual blind review
 
 - Use subagents whenever they help (parallel independent work, isolated research, fresh-eyed review); do the work directly when the task is small.
-- Before starting implementation, ALWAYS run a dual blind review of the plan: dispatch two independent reviewer subagents, each given only the plan and necessary context, never the other's findings or your own opinion of the plan. Fix every valid issue, then re-run the review on the revised plan. Repeat until both reviewers report no blocking issues. Only then begin implementing.
-- Before merging or pushing changes into the main branch, ALWAYS run a dual blind review of the diff the same way (two independent reviewer subagents, no shared findings). Fix every valid issue, then re-run the review on the fixes. Repeat until both reviewers report no blocking issues. Only then merge or push, and only if the user has requested it.
+- Before starting implementation, run a dual blind review of the plan: dispatch two independent `reviewer` subagents, each given only the plan and necessary context, never the other's findings or your own opinion of the plan. Skip it only for changes with no behavior change (typos, comments, doc wording), and say in the report that it was skipped. Fix every valid P0/P1 finding; P2 notes are optional. A round is one dispatch of both reviewers; re-run on the revision until neither reports a valid P0/P1, or stop after round 5, report the open findings to the user and ask how to proceed. Only then begin implementing.
+- Before merging or pushing changes into the main branch, run a dual blind review of the diff the same way, with the same skip rule, fix rule and 5-round cap. Only then merge or push, and only if the user has requested it.
 - Implementation subagents (including superpowers' implementer) use the `worker` subagent; don't pass a model or effort.
+- When superpowers and ponytail both apply, superpowers' process skills (brainstorming, TDD, plans) set the workflow; ponytail governs the size of the code written within it.
 - Reviews use the `reviewer` subagent; don't pass a model.
 - If a reviewer's finding is rejected, record the reason briefly in the report. If subagents are unavailable, say so and ask the user how to proceed rather than skipping the review.
 
