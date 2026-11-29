@@ -165,6 +165,7 @@ declare -A BILI_PORTS=([umats]=18791 [tsubu]=18792)
 MARKETPLACES=(
   "claude-plugins-official|anthropics/claude-plugins-official"
   "ponytail|DietrichGebert/ponytail"
+  "context-mode|mksglu/context-mode"
   "dotfiles|$REPO/agents/claude"
 )
 PLUGINS=(
@@ -179,6 +180,7 @@ PLUGINS=(
   php-lsp@claude-plugins-official
   html-lsp@dotfiles
   tsubus-agent-skills@dotfiles
+  context-mode@context-mode
 )
 
 usage() {
