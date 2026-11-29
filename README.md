@@ -176,7 +176,7 @@ arguments (`--check` and `--deploy` are not supported with it).
   is 1 if any failed. Anything already installed is skipped, so rerunning is safe.
 - A user who doesn't own the Homebrew prefix (a second admin on the Mac) installs through
   `brew as-brew-user`, which runs brew as the owner via sudo (expect a password prompt per
-  package). Font casks go to `/Library/Fonts` for every user; one the current user can't see
+  package it installs). Font casks go to `/Library/Fonts` for every user; one the current user can't see
   (installed earlier into the owner's `~/Library/Fonts`) is reinstalled there.
 - The font is JetBrainsMono Nerd Font (WezTerm, Ghostty and Zed use its Mono variant; WezTerm
   and Ghostty fall back to their built-in JetBrains Mono without it). On Windows it is a
@@ -261,7 +261,8 @@ problems or skipped a target, else 0.
   The git host must already be in its `known_hosts`, otherwise the first deploy fails
   with "Host key verification failed" (under a terminal, git may prompt instead).
 - `setup.sh` runs in the target's login shell, so bash 4+, git and the part's tools must
-  be on its login `PATH` (Homebrew on macOS).
+  be on its login `PATH` (Homebrew on macOS; a bash 4+ in `/opt/homebrew/bin` or
+  `/usr/local/bin` is used even when it comes after `/bin`).
 - Only pushed commits are deployed; targets follow their checked-out branch's upstream (`origin`'s default branch for a fresh clone). Uncommitted
   changes are not deployed, and a warning is printed if local commits are unpushed.
 - Changes on a target (uncommitted edits to tracked files, or unpushed commits) are listed

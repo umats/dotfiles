@@ -26,7 +26,7 @@ set -euo pipefail
 # Runs before the bash-4 check on purpose: a new Mac only has bash 3.2, so keep this block
 # bash 3.2 safe (no declare -A, mapfile, ${v,,}; no "${a[@]}" on a possibly-empty array).
 deps() {
-  local os=linux n_installed=0 n_ok=0 n_failed=0 item name id b owner
+  local os=linux n_installed=0 n_ok=0 n_failed=0 item name id b owner prefix
   local formulae=(bash jq git fzf zoxide eza starship node uv) casks=(wezterm ghostty zed font-jetbrains-mono-nerd-font)
   # name|winget id. Git comes with Git Bash; Ghostty has no Windows build.
   local winget_pkgs=(
@@ -85,7 +85,8 @@ deps() {
         exit 1
       }
       # Homebrew only supports installs by the prefix owner; as-brew-user switches to it via sudo.
-      owner=$(/usr/bin/stat -L -f %Su "$(brew --prefix)")
+      prefix=$(brew --prefix)
+      owner=$(/usr/bin/stat -L -f %Su "$prefix")
       brew_install() {
         if [[ $owner == "$(id -un)" || $owner == root ]]; then # root: old Intel /usr/local
           brew "$@"
@@ -105,8 +106,9 @@ deps() {
         done
         return 1
       }
+      # Installed checks look on disk: as a non-owner, `brew list` fails on Homebrew's lock files.
       for name in "${formulae[@]}"; do
-        if brew list --formula "$name" >/dev/null 2>&1; then
+        if [[ -d $prefix/opt/$name ]]; then
           tally "$name" ok
         elif brew_install install "$name"; then
           tally "$name" installed
@@ -115,7 +117,7 @@ deps() {
         fi
       done
       for name in "${casks[@]}"; do
-        if ! brew list --cask "$name" >/dev/null 2>&1; then
+        if [[ ! -d $prefix/Caskroom/$name/.metadata ]]; then # approximates brew's Cask#installed?
           # /Library/Fonts: fonts for every user of the Mac
           if brew_install install --cask --adopt --fontdir=/Library/Fonts "$name"; then
             tally "$name" installed
@@ -178,6 +180,11 @@ if [[ ${1:-} == deps ]]; then
 fi
 
 # The parts below need bash 4+ (macOS ships 3.2).
+if ((BASH_VERSINFO[0] < 4)) && [[ -f ${BASH_SOURCE[0]:-} ]]; then # e.g. Homebrew after /bin in PATH
+  for b in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+    [[ -x $b ]] && exec "$b" "${BASH_SOURCE[0]}" "$@"
+  done
+fi
 ((BASH_VERSINFO[0] >= 4)) || {
   echo "setup.sh: bash 4+ required (brew install bash)" >&2
   exit 1

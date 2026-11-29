@@ -5,7 +5,7 @@ set -u
 
 HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 SOURCE_REPO="$(dirname "$HERE")"
-TOOL_NAMES=(bash jq readlink dirname basename mktemp date ln mv cp rm mkdir cat diff grep sed printf env cmp sort chmod git touch tr head wc tail find test sh)
+TOOL_NAMES=(bash jq id readlink dirname basename mktemp date ln mv cp rm mkdir cat diff grep sed printf env cmp sort chmod git touch tr head wc tail find test sh)
 
 fail() {
   echo "    $*" >&2
@@ -1656,16 +1656,16 @@ test_deploy_warns_about_unpushed_commits() {
 # Every stub logs "name args" to $HOME/deps.log.
 deps_env() {
   new_env
-  unset STUB_BREW_HAVE STUB_BREW_FAIL STUB_WINGET_HAVE STUB_WINGET_NOLIST
+  unset STUB_BREW_FAIL STUB_WINGET_HAVE STUB_WINGET_NOLIST
   make_tools_dir "$T/tools-nojq" jq
   local dstub="$T/depstub"
-  mkdir -p "$dstub"
+  mkdir -p "$dstub" "$HOME/brew"
   cat >"$dstub/brew" <<'EOF'
 #!/usr/bin/env bash
 echo "${0##*/} $*" >>"$HOME/deps.log"
 name="${!#}"
 case "$1" in
-  list) [[ " ${STUB_BREW_HAVE:-} " == *" $name "* ]] ;;
+  --prefix) echo "$HOME/brew" ;;
   install) [[ " ${STUB_BREW_FAIL:-} " != *" $name "* ]] ;;
 esac
 EOF
@@ -1705,20 +1705,29 @@ deps_have_claude_and_pi() {
   chmod +x "$HOME/.local/bin/claude" "$HOME/.pi/agent/bin/pi"
 }
 
+# Fake every formula and cask installed in the stub prefix, the font visible to this user.
+deps_have_brew_all() {
+  local n
+  for n in bash jq git fzf zoxide eza starship node uv; do mkdir -p "$HOME/brew/opt/$n"; done
+  for n in wezterm ghostty zed font-jetbrains-mono-nerd-font; do mkdir -p "$HOME/brew/Caskroom/$n/.metadata"; done
+  mkdir -p "$HOME/Library/Fonts"
+  : >"$HOME/Library/Fonts/JetBrainsMonoNerdFont-Regular.ttf"
+}
+
 test_deps_mac_installs_all() {
   deps_env
   OSTYPE=darwin23 run_setup deps
   assert_rc 0
   assert_out 'deps: 15 installed, 0 ok, 0 failed'
   grep -Fxq 'brew install bash' "$HOME/deps.log" || fail "no brew install bash: $(cat "$HOME/deps.log")"
-  grep -Fxq 'brew install --cask --adopt ghostty' "$HOME/deps.log" || fail "no ghostty cask: $(cat "$HOME/deps.log")"
+  grep -Fxq 'brew install --cask --adopt --fontdir=/Library/Fonts ghostty' "$HOME/deps.log" || fail "no ghostty cask: $(cat "$HOME/deps.log")"
   grep -Fq 'claude.ai/install.sh' "$HOME/deps.log" || fail "claude not installed"
   [[ "$(tail -n 1 "$HOME/deps.log")" == *pi.dev/install.sh* ]] || fail "pi not installed last: $(cat "$HOME/deps.log")"
 }
 
 test_deps_mac_all_present_is_noop() {
   deps_env
-  export STUB_BREW_HAVE="bash jq git fzf zoxide eza starship node uv wezterm ghostty zed font-jetbrains-mono-nerd-font"
+  deps_have_brew_all
   deps_have_claude_and_pi
   OSTYPE=darwin23 run_setup deps
   assert_rc 0
@@ -1733,7 +1742,17 @@ test_deps_mac_failure_continues() {
   assert_rc 1
   assert_out 'wezterm: install failed'
   assert_out 'deps: 14 installed, 0 ok, 1 failed'
-  grep -Fxq 'brew install --cask --adopt zed' "$HOME/deps.log" || fail "zed not tried after wezterm failed"
+  grep -Fxq 'brew install --cask --adopt --fontdir=/Library/Fonts zed' "$HOME/deps.log" || fail "zed not tried after wezterm failed"
+}
+
+test_deps_mac_non_owner_uses_as_brew_user() {
+  deps_env
+  printf '#!/bin/sh\necho someone-else\n' >"$T/depstub/id"
+  chmod +x "$T/depstub/id"
+  OSTYPE=darwin23 run_setup deps
+  assert_rc 0
+  assert_out 'Homebrew belongs to'
+  grep -Fxq 'brew as-brew-user install bash' "$HOME/deps.log" || fail "no as-brew-user install: $(cat "$HOME/deps.log")"
 }
 
 test_deps_mac_no_brew() {
@@ -1794,6 +1813,13 @@ test_deps_before_bash4_check() {
   bash4_line="$(grep -n 'BASH_VERSINFO' "$SOURCE_REPO/setup.sh" | head -n 1 | cut -d: -f1)"
   [[ -n $deps_line && -n $bash4_line ]] || fail "dispatch or bash-4 check not found"
   ((deps_line < bash4_line)) || fail "deps dispatch (line $deps_line) is after the bash-4 check (line $bash4_line)"
+}
+
+test_old_bash_reexecs_homebrew_bash() {
+  [[ -x /opt/homebrew/bin/bash && -x /bin/bash ]] || { echo "    skipped: needs /bin/bash and /opt/homebrew/bin/bash" >&2; return 0; }
+  new_env
+  PATH="$TPATH" /bin/bash "$REPOX/setup.sh" --check </dev/null >"$T/out" 2>&1 || true
+  ! grep -Fq 'bash 4+ required' "$T/out" || fail "no re-exec: $(cat "$T/out")"
 }
 
 test_deps_rejects_flags() {
