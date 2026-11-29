@@ -1,5 +1,9 @@
 {
   "theme": "dark",
+  "statusLine": {
+    "type": "command",
+    "command": "bash \"$HOME/.claude/ponytail-statusline.sh\""
+  },
   "hooks": {
     "SessionStart": [
       {

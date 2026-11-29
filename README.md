@@ -174,6 +174,10 @@ arguments (`--check` and `--deploy` are not supported with it).
 - One line per item (`ok`, `installed`, `install failed`), then
   `deps: N installed, N ok, N failed`. A failed item doesn't stop the rest; the exit code
   is 1 if any failed. Anything already installed is skipped, so rerunning is safe.
+- A user who doesn't own the Homebrew prefix (a second admin on the Mac) installs through
+  `brew as-brew-user`, which runs brew as the owner via sudo (expect a password prompt per
+  package). Font casks go to `/Library/Fonts` for every user; one the current user can't see
+  (installed earlier into the owner's `~/Library/Fonts`) is reinstalled there.
 - The font is JetBrainsMono Nerd Font (WezTerm, Ghostty and Zed use its Mono variant; WezTerm
   and Ghostty fall back to their built-in JetBrains Mono without it). On Windows it is a
   machine-wide install, so expect a UAC prompt. Windows Terminal, the PowerShell console and

@@ -26,7 +26,7 @@ set -euo pipefail
 # Runs before the bash-4 check on purpose: a new Mac only has bash 3.2, so keep this block
 # bash 3.2 safe (no declare -A, mapfile, ${v,,}; no "${a[@]}" on a possibly-empty array).
 deps() {
-  local os=linux n_installed=0 n_ok=0 n_failed=0 item name id b
+  local os=linux n_installed=0 n_ok=0 n_failed=0 item name id b owner
   local formulae=(bash jq git fzf zoxide eza starship node uv) casks=(wezterm ghostty zed font-jetbrains-mono-nerd-font)
   # name|winget id. Git comes with Git Bash; Ghostty has no Windows build.
   local winget_pkgs=(
@@ -84,19 +84,47 @@ deps() {
         echo "setup.sh: Homebrew not found; install it from https://brew.sh, then rerun" >&2
         exit 1
       }
+      # Homebrew only supports installs by the prefix owner; as-brew-user switches to it via sudo.
+      owner=$(/usr/bin/stat -L -f %Su "$(brew --prefix)")
+      brew_install() {
+        if [[ $owner == "$(id -un)" || $owner == root ]]; then # root: old Intel /usr/local
+          brew "$@"
+        else # cd /: the owner can't read this user's cwd
+          (cd / && brew as-brew-user "$@")
+        fi
+      }
+      [[ $owner == "$(id -un)" || $owner == root ]] ||
+        echo "deps: Homebrew belongs to $owner; installing as $owner via sudo (may ask your password per package)"
+      # A font cask installed by another user lives in their ~/Library/Fonts, out of this user's sight.
+      # shortcut: assumes font files start with the cask name minus font- and dashes; list file prefixes per cask if a new font breaks it.
+      font_visible() {
+        local f want
+        want=$(printf %s "${1#font-}" | tr -d - | tr '[:upper:]' '[:lower:]')
+        for f in "$HOME"/Library/Fonts/* /Library/Fonts/*; do
+          case "$(printf %s "${f##*/}" | tr '[:upper:]' '[:lower:]')" in "$want"*) return 0 ;; esac
+        done
+        return 1
+      }
       for name in "${formulae[@]}"; do
         if brew list --formula "$name" >/dev/null 2>&1; then
           tally "$name" ok
-        elif brew install "$name"; then
+        elif brew_install install "$name"; then
           tally "$name" installed
         else
           tally "$name" failed
         fi
       done
       for name in "${casks[@]}"; do
-        if brew list --cask "$name" >/dev/null 2>&1; then
+        if ! brew list --cask "$name" >/dev/null 2>&1; then
+          # /Library/Fonts: fonts for every user of the Mac
+          if brew_install install --cask --adopt --fontdir=/Library/Fonts "$name"; then
+            tally "$name" installed
+          else
+            tally "$name" failed
+          fi
+        elif [[ $name != font-* ]] || font_visible "$name"; then
           tally "$name" ok
-        elif brew install --cask --adopt "$name"; then
+        elif brew_install reinstall --cask --fontdir=/Library/Fonts "$name"; then
           tally "$name" installed
         else
           tally "$name" failed
@@ -815,6 +843,18 @@ claude_extras() {
       extra_done "plugin $id" "installed"
     fi
   done
+
+  # ponytail's hook refreshes its status line script each session only once the file exists,
+  # and never creates it when settings.json already sets statusLine (as the repo's does).
+  local badge="$HOME/.claude/ponytail-statusline.sh"
+  if [[ -e $badge ]]; then
+    extra_ok "file $badge"
+  elif ((check)); then
+    extra_problem "file $badge" "missing (setup.sh creates it)"
+  else
+    : >"$badge"
+    extra_done "file $badge" "created empty; ponytail fills it next session"
+  fi
 }
 
 # --- prune ---------------------------------------------------------------------
