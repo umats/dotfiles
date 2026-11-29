@@ -9,5 +9,8 @@
   "compress": {
     "modelContextLimit": 200000,
     "maxContextLimit": "50%"
+  },
+  "compat": {
+    "noCacheControl": true
   }
 }
