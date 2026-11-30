@@ -6,6 +6,7 @@
     "npm:pi-lens",
     "npm:pi-prompt-template-model",
     "npm:@sting8k/pi-vcc",
+    "npm:context-mode",
     "npm:@dietrichgebert/ponytail",
     "npm:pi-green",
     "npm:tsubus-agent-skills",
@@ -31,6 +32,14 @@
     "claude-bridge/claude-haiku-5-5",
     "claude-bridge/claude-fable-5-2"
   ],
+  "compaction": {
+    "modelOverrides": {
+      "claude-bridge/claude-opus-5-5": { "reserveTokens": 800000 },
+      "claude-bridge/claude-sonnet-5-5": { "reserveTokens": 800000 },
+      "claude-bridge/claude-haiku-5-5": { "reserveTokens": 800000 },
+      "claude-bridge/claude-fable-5-2": { "reserveTokens": 800000 }
+    }
+  },
   "subagents": {
     "defaultSubagentOnlyExtensions": [
       "~/.pi/agent/npm/node_modules/pi-claude-bridge/src/index.ts"
@@ -58,7 +67,7 @@
       },
       "worker": {
         "model": "claude-bridge/claude-sonnet-5-5",
-        "thinking": "medium"
+        "thinking": "high"
       },
       "oracle": {
         "model": "claude-bridge/claude-opus-5-5",

@@ -155,7 +155,7 @@ new_env() {
   mkdir -p "$REPOX/agents/pi" "$REPOX/agents/claude/agents" "$REPOX/home/.config/app"
   cp "$SOURCE_REPO/setup.sh" "$REPOX/setup.sh" || fail "cannot copy setup.sh"
   local f
-  for f in AGENTS.md claude-bridge.json context-roll.json mcp.json model-aliases.json pi-vcc-config.json settings.json web-search.json; do
+  for f in AGENTS.md claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json web-search.json; do
     echo "pi $f" >"$REPOX/agents/pi/$f"
   done
   echo '{"packages":[]}' >"$REPOX/agents/pi/settings.json"
@@ -184,7 +184,7 @@ assert_link_to() { [[ -L $1 && "$(readlink -f "$1")" == "$(readlink -f "$2")" ]]
 
 ALL_LINKS() {
   local f
-  for f in AGENTS.md claude-bridge.json context-roll.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
+  for f in AGENTS.md claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
     echo "$HOME/.pi/agent/$f $REPOX/agents/pi/$f"
   done
   echo "$HOME/.pi/web-search.json $REPOX/agents/pi/web-search.json"

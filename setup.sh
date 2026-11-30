@@ -562,7 +562,7 @@ link() {
 
 link_pi() {
   local f
-  for f in AGENTS.md claude-bridge.json context-roll.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
+  for f in AGENTS.md claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
     link "$REPO/agents/pi/$f" "$HOME/.pi/agent/$f"
   done
   link "$REPO/agents/pi/web-search.json" "$HOME/.pi/web-search.json"
