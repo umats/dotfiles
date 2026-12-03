@@ -16,13 +16,15 @@ config.window_padding = { bottom = 4, left = 4, right = 4, top = 4 }
 if wezterm.target_triple:find('windows') then
   -- WSL distros are listed automatically; right-click the + button for the launcher.
   config.wsl_domains = wezterm.default_wsl_domains()
-  -- WezTerm won't start if default_domain doesn't exist, so only pick NixOS where it's installed.
-  for _, d in ipairs(config.wsl_domains) do
-    if d.name == 'WSL:NixOS' then config.default_domain = d.name end
+  -- WezTerm won't start if default_domain doesn't exist, so pick the first installed of these (NixOS on oozora, toho on ishizaki).
+  local installed = {}
+  for _, d in ipairs(config.wsl_domains) do installed[d.name] = true end
+  for _, name in ipairs({ 'NixOS', 'toho' }) do
+    if installed['WSL:' .. name] then config.default_domain = 'WSL:' .. name break end
   end
   -- Pinned at the top of the launcher (right-click +), in this order.
   config.launch_menu = {}
-  for _, name in ipairs({ 'NixOS', 'NixOSLGT' }) do
+  for _, name in ipairs({ 'NixOS', 'NixOSLGT', 'toho' }) do
     for _, d in ipairs(config.wsl_domains) do
       if d.name == 'WSL:' .. name then
         table.insert(config.launch_menu, { label = name, domain = { DomainName = d.name } })
