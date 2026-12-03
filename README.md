@@ -153,7 +153,8 @@ window-manager config (hyprland, i3, waybar, dunst, rofi) stays in the nixos rep
 ## Installing the tools (`setup.sh deps`)
 
 `./setup.sh deps` installs what this config uses on macOS (Homebrew) and Windows
-(winget, from Git Bash). On Linux it only says that the nixos repo manages packages.
+(winget, from Git Bash). On Linux the nixos repo manages packages, so it installs only
+Claude Code and pi (official `curl` installers) if they're missing.
 It is opt-in: `setup.sh` and `all` never install software. It takes no other
 arguments (`--check` and `--deploy` are not supported with it).
 
@@ -164,7 +165,7 @@ arguments (`--check` and `--deploy` are not supported with it).
   OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed DEVCOM.JetBrainsMonoNerdFont` (Git comes with Git Bash;
   Ghostty has no Windows build). A tool already on `PATH` from scoop, nvm and the like
   counts as installed.
-- **Both:** Claude Code (official installer) and pi (official installer, last, because it
+- **All three:** Claude Code (official installer) and pi (official installer, last, because it
   may ask a question; Enter accepts).
 - It needs Homebrew or winget already installed and says so if not (`https://brew.sh`;
   App Installer from the Microsoft Store). It doesn't install them. If brew isn't on

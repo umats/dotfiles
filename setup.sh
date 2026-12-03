@@ -18,11 +18,12 @@
 # --deploy runs this script on each target over ssh (clone/pull of origin first)
 # instead of locally; see "Deploy to other machines" in README.md.
 # `deps` (alone) installs the packages and apps this config needs on macOS (brew) and
-# Windows Git Bash (winget); it is never part of `all`.
+# Windows Git Bash (winget), and only claude and pi on Linux; it is never part of `all`.
 # Exit: 0 success / clean check, 1 error, 2 --check found problems (or, with --deploy --check, skipped a target).
 set -euo pipefail
 
-# `setup.sh deps`: install what this repo's config needs on macOS (brew) and Windows (winget).
+# `setup.sh deps`: install what this repo's config needs on macOS (brew) and Windows (winget);
+# on Linux only claude and pi (official installers), the rest comes from the nixos repo.
 # Runs before the bash-4 check on purpose: a new Mac only has bash 3.2, so keep this block
 # bash 3.2 safe (no declare -A, mapfile, ${v,,}; no "${a[@]}" on a possibly-empty array).
 deps() {
@@ -151,20 +152,21 @@ deps() {
       done
       ;;
     *)
-      echo "deps: packages on Linux come from the nixos repo; nothing to do"
-      exit 0
+      echo "deps: packages on Linux come from the nixos repo; only claude and pi installed here"
       ;;
   esac
 
+  # WSL may append the Windows PATH: a Windows claude/pi under /mnt/ doesn't count on Linux.
+  have() { b=$(command -v "$1" 2>/dev/null) && [[ $os != linux || $b != /mnt/* ]]; }
   # claude before pi: pi's installer asks questions on /dev/tty, so it goes last.
-  if command -v claude >/dev/null 2>&1 || [[ -x $HOME/.local/bin/claude ]]; then
+  if have claude || [[ -x $HOME/.local/bin/claude ]]; then
     tally claude ok
   elif install_claude; then
     tally claude installed
   else
     tally claude failed
   fi
-  if command -v pi >/dev/null 2>&1 || [[ -x $HOME/.pi/agent/bin/pi ]]; then
+  if have pi || [[ -x $HOME/.pi/agent/bin/pi ]]; then
     tally pi ok
   elif install_pi; then
     tally pi installed
