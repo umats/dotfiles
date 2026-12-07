@@ -156,7 +156,7 @@ already present with the same config:
 
 ## Context management: bili (billion-context)
 
-> Superseded 2026-11-29: bili was removed; context management is now the context-mode plugin plus native auto-compaction (`CLAUDE_CODE_AUTO_COMPACT_WINDOW=150000`; raised to 200000 on 2026-11-29, lowered back on 2026-12-03 to cut late-session context for quality; provisional, an estimated ~125K trigger, unmeasured, pending a quality benchmark).
+> Superseded 2026-11-29: bili was removed; context management is now the context-mode plugin plus native auto-compaction (`CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000`; raised from 150000 on 2026-11-29, lowered to 150000 on 2026-12-03, raised back to 200000 on 2026-12-07).
 
 Replaces pi-vcc + pi-context-roll (user's choice). Installed with
 `npm install -g billion-context --prefix=~/.local`, set up with `bili plugin install claude`
