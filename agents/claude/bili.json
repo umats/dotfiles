@@ -8,7 +8,8 @@
   },
   "compress": {
     "modelContextLimit": 200000,
-    "maxContextLimit": "50%"
+    "maxContextLimit": "75%",
+    "minPressureBenefitTokens": 50000
   },
   "compat": {
     "noCacheControl": true
