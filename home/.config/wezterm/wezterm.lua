@@ -31,7 +31,6 @@ if wezterm.target_triple:find('windows') then
       end
     end
   end
-  table.insert(config.launch_menu, { label = 'Git Bash', args = { 'C:/Program Files/Git/bin/bash.exe', '-l', '-i' }, domain = { DomainName = 'local' } })
   table.insert(config.launch_menu, { label = 'PowerShell', args = { 'powershell.exe', '-NoLogo' }, domain = { DomainName = 'local' } })
   -- Ctrl+Alt+<n> opens the n-th pinned shell in a new tab (follows the menu order).
   config.keys = {}
