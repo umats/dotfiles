@@ -1,0 +1,16 @@
+{
+  "autoUpdate": true,
+  "claude": {
+    "nativePort": 18790
+  },
+  "native": {
+    "attachExternal": true
+  },
+  "compress": {
+    "modelContextLimit": 200000,
+    "maxContextLimit": "50%"
+  },
+  "compat": {
+    "noCacheControl": true
+  }
+}

@@ -13,12 +13,17 @@ repo doesn't declare, and clones the pinned zsh plugins.
 
 | Repo | Copied to (per user) |
 |------|----------------------|
-| `agents/claude/settings.json` | `~/.claude/settings.json`, plus what `claude plugin` adds (`enabledPlugins`, `extraKnownMarketplaces`); those stay out of the repo |
+| `agents/claude/settings.json` | `~/.claude/settings.json`, plus what bili and `claude plugin` add (its `ANTHROPIC_BASE_URL`/`DISABLE_AUTO_COMPACT` env, its hooks, `enabledPlugins`, `extraKnownMarketplaces`); those stay out of the repo |
+| `agents/claude/bili.json` | `~/.config/billion-context/billion-context.json`, with this user's port |
+
+bili's proxy port is `claude.nativePort` in `agents/claude/bili.json` (18790). Users
+sharing a host need different ports: `BILI_PORTS` at the top of `setup.sh`
+sets them (`umats` → 18791, `tsubu` on Windows → 18792).
 
 `agents/claude/mcp.json` lists the MCP servers, `setup.sh` (top) the marketplaces and
-plugins. Context is kept small by the context-mode plugin plus Claude Code's own
-auto-compact, whose window is set by `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in
-`agents/claude/settings.json`.
+plugins. Context is kept small by the context-mode plugin plus bili
+(billion-context), which is installed at its latest version and updates itself
+(`autoUpdate` in `agents/claude/bili.json`).
 
 | Memory | Where |
 |--------|-------|
@@ -40,6 +45,8 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
    on `PATH` (`setup.sh` stops if one is missing). On NixOS hosts
    `git`/`jq` come from `base/core.nix` in `~/iac/nixos`, and the
    `roles/ai-cli` role provides the LSP servers the Claude LSP plugins use.
+   `~/.local/bin` must be on your login `PATH` (bili is installed there);
+   `setup.sh claude` warns if it isn't.
 2. **Clone to `~/iac/dotfiles`.** (`agents/claude/mcp.json` has an absolute
    `/home/tsubus/...` path for the rea server.)
    ```bash
@@ -54,10 +61,10 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
    ./setup.sh --check    # exit 0 clean, 2 problems found
    ```
    It changes nothing, except when a linked file was replaced by a plain file,
-   or `~/.claude/settings.json` differs from the repo (plugin entries
+   or `~/.claude/settings.json` differs from the repo (bili and plugin entries
    aside): then it shows the diff and asks `[a]dopt into repo / [r]estore / [s]kip`.
    `s` defers. Adopt copies the local file over the repo file (for settings
-   without plugin entries; the old version stays in git; review before
+   without bili/plugin entries; the old version stays in git; review before
    committing). Restore moves the local file to `*.bak-<timestamp>` and puts
    the repo version back. After a `git pull` the difference is usually the
    pulled change: skip and apply.
@@ -84,8 +91,8 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
    claude -p --output-format json 'Reply ok' | jq -c '{r:.result, m:(.modelUsage|keys)}'
    ```
 7. **Verify:** `./setup.sh --check` exits 0 and `git status` is clean.
-   (A checkout set up before settings were copies has plugin edits in
-   `agents/claude/settings.json`: run `git checkout agents/claude/settings.json`
+   (A checkout set up before settings were copies has bili's edits in
+   `agents/claude/settings.json`: run `git checkout agents/claude/settings.json agents/claude/bili.json`
    after the apply.)
 
 ## Shell and terminal
@@ -199,6 +206,10 @@ there too). The steps above apply, with these differences:
   `setup.sh` calls `jq -b` because jq.exe writes CRLF otherwise. Git for Windows sets `core.autocrlf=true`, so
   `.gitattributes` forces LF checkouts. Clone after that file exists (or re-check
   out), or bash chokes on `setup.sh`.
+- **bili** is installed with npm prefix `~/.local/bin` (npm on Windows puts the
+  shims in the prefix itself, not in `bin/`). There is no systemd, so no
+  `bili-proxy` service: bili's SessionStart hook spawns the proxy itself
+  (`attachExternal` only matters when a daemon is already listening).
 - **MCP:** servers with `"command": "npx"` are registered as `cmd /c npx ...`.
   `rea`'s jadx jar path is the Linux one, so its jadx tools are unavailable.
 - **herdr hook:** the SessionStart hook in `agents/claude/settings.json` runs
