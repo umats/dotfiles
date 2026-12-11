@@ -37,7 +37,7 @@
     "agentOverrides": {
       "delegate": {
         "model": "anthropic/claude-sonnet-5-5",
-        "thinking": "low"
+        "thinking": "medium"
       },
       "scout": {
         "model": "anthropic/claude-haiku-5-5",
@@ -45,7 +45,7 @@
       },
       "evidence-auditor": {
         "model": "anthropic/claude-opus-5-5",
-        "thinking": "medium"
+        "thinking": "high"
       },
       "researcher": {
         "model": "anthropic/claude-sonnet-5-5",
