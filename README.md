@@ -196,6 +196,11 @@ arguments (`--check` and `--deploy` are not supported with it).
 `setup.sh` also runs on Windows 11 from Git Bash (Claude Code runs its hooks
 there too). The steps above apply, with these differences:
 
+- **PowerShell:** `.\setup.ps1` takes the same arguments as `setup.sh` (`.\setup.ps1 deps`,
+  `.\setup.ps1 --check`, ...). It only locates Git for Windows' bash and runs `setup.sh` with it,
+  so Git for Windows is still required. On a fresh Windows, scripts may be blocked: run it as
+  `powershell -ExecutionPolicy Bypass -File .\setup.ps1 ...` (or `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once).
+
 - **Symlinks** need Developer Mode (Settings > System > Advanced > For
   developers), or a Git Bash run as administrator. `setup.sh` sets
   `MSYS=winsymlinks:nativestrict`, so `ln -s` fails instead of silently copying,
