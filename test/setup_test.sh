@@ -1767,7 +1767,7 @@ case "$cmd" in
 esac
 EOF
   local n
-  for n in curl powershell; do
+  for n in curl powershell npm; do
     cat >"$dstub/$n" <<'EOF'
 #!/usr/bin/env bash
 echo "${0##*/} $*" >>"$HOME/deps.log"
@@ -1783,13 +1783,15 @@ deps_have_claude_and_pi() {
   printf '#!/bin/sh\n' >"$HOME/.local/bin/claude"
   printf '#!/bin/sh\n' >"$HOME/.pi/agent/bin/pi"
   chmod +x "$HOME/.local/bin/claude" "$HOME/.pi/agent/bin/pi"
+  printf '#!/bin/sh\n' >"$T/depstub/qmd"
+  chmod +x "$T/depstub/qmd"
 }
 
 # Fake every formula and cask installed in the stub prefix, the font visible to this user.
 deps_have_brew_all() {
   local n
-  for n in bash jq git fzf zoxide eza starship node uv; do mkdir -p "$HOME/brew/opt/$n"; done
-  for n in wezterm ghostty zed font-jetbrains-mono-nerd-font; do mkdir -p "$HOME/brew/Caskroom/$n/.metadata"; done
+  for n in bash jq git fzf zoxide eza starship node uv gh ffmpeg yt-dlp; do mkdir -p "$HOME/brew/opt/$n"; done
+  for n in wezterm ghostty zed google-chrome font-jetbrains-mono-nerd-font; do mkdir -p "$HOME/brew/Caskroom/$n/.metadata"; done
   mkdir -p "$HOME/Library/Fonts"
   : >"$HOME/Library/Fonts/JetBrainsMonoNerdFont-Regular.ttf"
 }
@@ -1798,7 +1800,7 @@ test_deps_mac_installs_all() {
   deps_env
   OSTYPE=darwin23 run_setup deps
   assert_rc 0
-  assert_out 'deps: 15 installed, 0 ok, 0 failed'
+  assert_out 'deps: 20 installed, 0 ok, 0 failed'
   grep -Fxq 'brew install bash' "$HOME/deps.log" || fail "no brew install bash: $(cat "$HOME/deps.log")"
   grep -Fxq 'brew install --cask --adopt --fontdir=/Library/Fonts ghostty' "$HOME/deps.log" || fail "no ghostty cask: $(cat "$HOME/deps.log")"
   grep -Fq 'claude.ai/install.sh' "$HOME/deps.log" || fail "claude not installed"
@@ -1811,7 +1813,7 @@ test_deps_mac_all_present_is_noop() {
   deps_have_claude_and_pi
   OSTYPE=darwin23 run_setup deps
   assert_rc 0
-  assert_out 'deps: 0 installed, 15 ok, 0 failed'
+  assert_out 'deps: 0 installed, 20 ok, 0 failed'
   ! grep -Fq install "$HOME/deps.log" || fail "installed something: $(cat "$HOME/deps.log")"
 }
 
@@ -1821,7 +1823,7 @@ test_deps_mac_failure_continues() {
   OSTYPE=darwin23 run_setup deps
   assert_rc 1
   assert_out 'wezterm: install failed'
-  assert_out 'deps: 14 installed, 0 ok, 1 failed'
+  assert_out 'deps: 19 installed, 0 ok, 1 failed'
   grep -Fxq 'brew install --cask --adopt --fontdir=/Library/Fonts zed' "$HOME/deps.log" || fail "zed not tried after wezterm failed"
 }
 
@@ -1852,7 +1854,7 @@ test_deps_windows_installs_all() {
   deps_env
   OSTYPE=msys run_setup deps
   assert_rc 0
-  assert_out 'deps: 12 installed, 0 ok, 0 failed'
+  assert_out 'deps: 17 installed, 0 ok, 0 failed'
   grep -Fq 'winget install -e --id wez.wezterm' "$HOME/deps.log" || fail "no wezterm install: $(cat "$HOME/deps.log")"
   ! grep -Fqi ghostty "$HOME/deps.log" || fail "ghostty has no Windows build"
   grep -Fq 'claude.ai/install.ps1' "$HOME/deps.log" || fail "claude not installed"
@@ -1861,11 +1863,11 @@ test_deps_windows_installs_all() {
 
 test_deps_windows_all_present_is_noop() {
   deps_env
-  export STUB_WINGET_HAVE="jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza Starship.Starship OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed DEVCOM.JetBrainsMonoNerdFont"
+  export STUB_WINGET_HAVE="jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza Starship.Starship OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed DEVCOM.JetBrainsMonoNerdFont GitHub.cli Gyan.FFmpeg yt-dlp.yt-dlp Google.Chrome"
   deps_have_claude_and_pi
   OSTYPE=msys run_setup deps
   assert_rc 0
-  assert_out 'deps: 0 installed, 12 ok, 0 failed'
+  assert_out 'deps: 0 installed, 17 ok, 0 failed'
   ! grep -Fq 'winget install' "$HOME/deps.log" || fail "installed something: $(cat "$HOME/deps.log")"
 }
 
@@ -1882,7 +1884,9 @@ test_deps_linux_skips() {
   OSTYPE=linux-gnu run_setup deps
   assert_rc 0
   assert_out 'nixos repo'
-  [[ ! -s $HOME/deps.log ]] || fail "ran something: $(cat "$HOME/deps.log")"
+  assert_out 'deps: 3 installed, 0 ok, 0 failed'
+  grep -Fxq "npm install -g --prefix $HOME/.local @tobilu/qmd" "$HOME/deps.log" || fail "qmd not installed: $(cat "$HOME/deps.log")"
+  ! grep -Eq '^(brew|winget)' "$HOME/deps.log" || fail "ran a package manager: $(cat "$HOME/deps.log")"
 }
 
 # A new Mac only has bash 3.2, which the bash-4 check below would reject.

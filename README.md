@@ -160,18 +160,18 @@ window-manager config (hyprland, i3, waybar, dunst, rofi) stays in the nixos rep
 
 `./setup.sh deps` installs what this config uses on macOS (Homebrew) and Windows
 (winget, from Git Bash). On Linux the nixos repo manages packages, so it installs only
-Claude Code and pi (official `curl` installers) if they're missing.
+Claude Code, pi (official `curl` installers) and qmd (needs `npm`) if they're missing.
 It is opt-in: `setup.sh` and `all` never install software. It takes no other
 arguments (`--check` and `--deploy` are not supported with it).
 
-- **macOS:** formulae `bash jq git fzf zoxide eza starship node uv`; casks `wezterm ghostty zed font-jetbrains-mono-nerd-font`
+- **macOS:** formulae `bash jq git fzf zoxide eza starship node uv gh ffmpeg yt-dlp`; casks `wezterm ghostty zed google-chrome font-jetbrains-mono-nerd-font`
   (installed with `--adopt`, so an identical app already in `/Applications` is taken over;
   a cask that fails because of an older hand-installed app: remove the app and rerun).
 - **Windows:** `jqlang.jq junegunn.fzf ajeetdsouza.zoxide eza-community.eza Starship.Starship
-  OpenJS.NodeJS.LTS astral-sh.uv wez.wezterm ZedIndustries.Zed DEVCOM.JetBrainsMonoNerdFont` (Git comes with Git Bash;
+  OpenJS.NodeJS.LTS astral-sh.uv GitHub.cli Gyan.FFmpeg yt-dlp.yt-dlp Google.Chrome wez.wezterm ZedIndustries.Zed DEVCOM.JetBrainsMonoNerdFont` (Git comes with Git Bash;
   Ghostty has no Windows build). A tool already on `PATH` from scoop, nvm and the like
   counts as installed.
-- **All three:** Claude Code (official installer) and pi (official installer, last, because it
+- **All three:** qmd (`npm install -g @tobilu/qmd`, for pi-memory search; to `~/.local` on macOS/Linux), Claude Code (official installer) and pi (official installer, last, because it
   may ask a question; Enter accepts).
 - It needs Homebrew or winget already installed and says so if not (`https://brew.sh`;
   App Installer from the Microsoft Store). It doesn't install them. If brew isn't on

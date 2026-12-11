@@ -18,25 +18,27 @@
 # --deploy runs this script on each target over ssh (clone/pull of origin first)
 # instead of locally; see "Deploy to other machines" in README.md.
 # `deps` (alone) installs the packages and apps this config needs on macOS (brew) and
-# Windows Git Bash (winget), and only claude and pi on Linux; it is never part of `all`.
+# Windows Git Bash (winget), and only claude, pi and qmd on Linux; it is never part of `all`.
 # Exit: 0 success / clean check, 1 error, 2 --check found problems (or, with --deploy --check, skipped a target).
 set -euo pipefail
 
 # `setup.sh deps`: install what this repo's config needs on macOS (brew) and Windows (winget);
-# on Linux only claude and pi (official installers), the rest comes from the nixos repo.
+# on Linux only claude, pi (official installers) and qmd (npm), the rest comes from the nixos repo.
+# gh, ffmpeg, yt-dlp, Chrome and qmd are for pi's extensions (pi-web-access, pi-chrome-devtools, pi-memory).
 # Runs before the bash-4 check on purpose: a new Mac only has bash 3.2, so keep this block
 # bash 3.2 safe (no declare -A, mapfile, ${v,,}; no "${a[@]}" on a possibly-empty array).
 deps() {
   local os=linux n_installed=0 n_ok=0 n_failed=0 item name id b owner prefix
-  local formulae=(bash jq git fzf zoxide eza starship node uv) casks=(wezterm ghostty zed font-jetbrains-mono-nerd-font)
+  local formulae=(bash jq git fzf zoxide eza starship node uv gh ffmpeg yt-dlp) casks=(wezterm ghostty zed google-chrome font-jetbrains-mono-nerd-font)
   # name|winget id. Git comes with Git Bash; Ghostty has no Windows build.
   local winget_pkgs=(
     "jq|jqlang.jq" "fzf|junegunn.fzf" "zoxide|ajeetdsouza.zoxide" "eza|eza-community.eza" "starship|Starship.Starship"
-    "node|OpenJS.NodeJS.LTS" "uv|astral-sh.uv" "wezterm|wez.wezterm" "zed|ZedIndustries.Zed"
+    "node|OpenJS.NodeJS.LTS" "uv|astral-sh.uv" "gh|GitHub.cli" "ffmpeg|Gyan.FFmpeg" "yt-dlp|yt-dlp.yt-dlp"
+    "chrome|Google.Chrome" "wezterm|wez.wezterm" "zed|ZedIndustries.Zed"
     "font-jetbrains-mono-nerd-font|DEVCOM.JetBrainsMonoNerdFont"
   )
   # Tools that may have been installed outside winget (scoop, nvm, uv's own script).
-  local winget_cli=" jq fzf zoxide eza starship node uv "
+  local winget_cli=" jq fzf zoxide eza starship node uv gh ffmpeg yt-dlp "
   # winget's Node changes only the registry PATH, and pi's installer needs npm from it.
   local ps_reload="\$env:Path=[Environment]::GetEnvironmentVariable('Path','Machine')+';'+[Environment]::GetEnvironmentVariable('Path','User')"
   case "${OSTYPE:-}" in
@@ -58,6 +60,14 @@ deps() {
       powershell -NoProfile -Command "$ps_reload; irm https://claude.ai/install.ps1 | iex"
     else
       curl -fsSL https://claude.ai/install.sh | bash
+    fi
+  }
+  # pi-memory's search backend; npm (node) is on PATH, except right after winget installed it.
+  install_qmd() {
+    if [[ $os == windows ]]; then
+      powershell -NoProfile -Command "$ps_reload; npm.cmd install -g @tobilu/qmd"
+    else
+      npm install -g --prefix "$HOME/.local" @tobilu/qmd # a prefix the user owns: nix store and another user's brew are read-only
     fi
   }
   # `| cat` keeps stdout off a tty so the macOS installer skips "Start pi now?", which would exec pi mid-run.
@@ -152,12 +162,19 @@ deps() {
       done
       ;;
     *)
-      echo "deps: packages on Linux come from the nixos repo; only claude and pi installed here"
+      echo "deps: packages on Linux come from the nixos repo; only claude, pi and qmd installed here"
       ;;
   esac
 
   # WSL may append the Windows PATH: a Windows claude/pi under /mnt/ doesn't count on Linux.
   have() { b=$(command -v "$1" 2>/dev/null) && [[ $os != linux || $b != /mnt/* ]]; }
+  if have qmd || [[ -x $HOME/.local/bin/qmd ]] || [[ -n ${APPDATA:-} && -e $APPDATA/npm/qmd.cmd ]]; then
+    tally qmd ok
+  elif install_qmd; then
+    tally qmd installed
+  else
+    tally qmd failed
+  fi
   # claude before pi: pi's installer asks questions on /dev/tty, so it goes last.
   if have claude || [[ -x $HOME/.local/bin/claude ]]; then
     tally claude ok
