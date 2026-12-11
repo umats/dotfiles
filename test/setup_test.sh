@@ -191,15 +191,16 @@ new_env() {
   TPATH="$STUB:$T/tools"
 
   REPOX="$T/repo"
-  mkdir -p "$REPOX/agents/pi" "$REPOX/agents/claude/agents" "$REPOX/home/.config/app"
+  mkdir -p "$REPOX/agents/pi" "$REPOX/agents/shared" "$REPOX/agents/claude/agents" "$REPOX/home/.config/app"
   cp "$SOURCE_REPO/setup.sh" "$REPOX/setup.sh" || fail "cannot copy setup.sh"
   local f
-  for f in AGENTS.md claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json web-search.json; do
+  for f in claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json web-search.json; do
     echo "pi $f" >"$REPOX/agents/pi/$f"
   done
+  echo "pi AGENTS.md" >"$REPOX/agents/shared/AGENTS.md"
   echo '{"packages":[]}' >"$REPOX/agents/pi/settings.json"
   echo '{"env":{"DISABLE_TELEMETRY":"1"}}' >"$REPOX/agents/claude/settings.json"
-  echo '{"claude":{"nativePort":18790}}' >"$REPOX/agents/claude/bili.json"
+  echo '{"claude":{"nativePort":18790}}' >"$REPOX/agents/shared/bili.json"
   echo '{"rea":{"command":"~/bin/rea"}}' >"$REPOX/agents/claude/mcp.json"
   echo "agent" >"$REPOX/agents/claude/agents/a.md"
   echo "zshrc" >"$REPOX/home/.zshrc"
@@ -224,12 +225,13 @@ assert_link_to() { [[ -L $1 && "$(readlink -f "$1")" == "$(readlink -f "$2")" ]]
 
 ALL_LINKS() {
   local f
-  for f in AGENTS.md claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
+  for f in claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
     echo "$HOME/.pi/agent/$f $REPOX/agents/pi/$f"
   done
+  echo "$HOME/.pi/agent/AGENTS.md $REPOX/agents/shared/AGENTS.md"
   echo "$HOME/.pi/web-search.json $REPOX/agents/pi/web-search.json"
   echo "$HOME/.claude/agents $REPOX/agents/claude/agents"
-  echo "$HOME/.claude/CLAUDE.md $REPOX/agents/pi/AGENTS.md"
+  echo "$HOME/.claude/CLAUDE.md $REPOX/agents/shared/AGENTS.md"
   echo "$HOME/.zshrc $REPOX/home/.zshrc"
   echo "$HOME/.config/app/conf $REPOX/home/.config/app/conf"
 }
@@ -382,7 +384,7 @@ test_bili_port_per_user() {
   [[ "$(jq '.hooks.SessionStart | length' "$HOME/.claude/settings.json")" == 1 ]] || fail "bili hooks duplicated"
   run_setup all
   assert_out '0 changed'
-  [[ "$(jq '.claude.nativePort' "$REPOX/agents/claude/bili.json")" == 18790 ]] || fail "repo bili.json changed"
+  [[ "$(jq '.claude.nativePort' "$REPOX/agents/shared/bili.json")" == 18790 ]] || fail "repo bili.json changed"
 }
 
 test_mcp_changed_config_reapplied() {
@@ -432,17 +434,17 @@ test_check_adopt() {
   run_setup all
   replace_with_plain_file
   ANSWER=a run_setup all --check
-  [[ "$(cat "$REPOX/agents/pi/AGENTS.md")" == edited ]] || fail "repo src not updated: $(cat "$T/out")"
-  assert_link_to "$HOME/.claude/CLAUDE.md" "$REPOX/agents/pi/AGENTS.md"
+  [[ "$(cat "$REPOX/agents/shared/AGENTS.md")" == edited ]] || fail "repo src not updated: $(cat "$T/out")"
+  assert_link_to "$HOME/.claude/CLAUDE.md" "$REPOX/agents/shared/AGENTS.md"
 }
 
 test_check_adopt_refuses_dirty_src() {
   new_env
   run_setup all
-  echo dirty >"$REPOX/agents/pi/AGENTS.md"
+  echo dirty >"$REPOX/agents/shared/AGENTS.md"
   replace_with_plain_file
   ANSWER=a run_setup all --check
-  [[ "$(cat "$REPOX/agents/pi/AGENTS.md")" == dirty ]] || fail "dirty src overwritten"
+  [[ "$(cat "$REPOX/agents/shared/AGENTS.md")" == dirty ]] || fail "dirty src overwritten"
   [[ ! -L $HOME/.claude/CLAUDE.md ]] || fail "dest was relinked"
   assert_out 'uncommitted'
 }
@@ -450,10 +452,10 @@ test_check_adopt_refuses_dirty_src() {
 test_check_adopt_refuses_untracked_src() {
   new_env
   run_setup all
-  git -C "$REPOX" rm -q --cached agents/pi/AGENTS.md
+  git -C "$REPOX" rm -q --cached agents/shared/AGENTS.md
   replace_with_plain_file
   ANSWER=a run_setup all --check
-  [[ "$(cat "$REPOX/agents/pi/AGENTS.md")" == "pi AGENTS.md" ]] || fail "untracked src overwritten"
+  [[ "$(cat "$REPOX/agents/shared/AGENTS.md")" == "pi AGENTS.md" ]] || fail "untracked src overwritten"
   [[ ! -L $HOME/.claude/CLAUDE.md ]] || fail "dest was relinked"
   assert_out 'uncommitted'
 }
@@ -463,9 +465,9 @@ test_check_adopt_copy_failure() {
   [[ $(id -u) != 0 ]] || fail "cannot test write permission as root"
   run_setup all
   replace_with_plain_file
-  chmod a-w "$REPOX/agents/pi" "$REPOX/agents/pi/AGENTS.md"
+  chmod a-w "$REPOX/agents/shared" "$REPOX/agents/shared/AGENTS.md"
   ANSWER=a run_setup all --check
-  chmod u+w "$REPOX/agents/pi" "$REPOX/agents/pi/AGENTS.md"
+  chmod u+w "$REPOX/agents/shared" "$REPOX/agents/shared/AGENTS.md"
   assert_rc 2
   [[ ! -L $HOME/.claude/CLAUDE.md && "$(cat "$HOME/.claude/CLAUDE.md")" == edited ]] || fail "plain file was lost"
   assert_out 'not adopted'
@@ -518,7 +520,7 @@ test_check_restore() {
   run_setup all
   replace_with_plain_file
   ANSWER=r run_setup all --check
-  assert_link_to "$HOME/.claude/CLAUDE.md" "$REPOX/agents/pi/AGENTS.md"
+  assert_link_to "$HOME/.claude/CLAUDE.md" "$REPOX/agents/shared/AGENTS.md"
   local b
   b=("$HOME"/.claude/CLAUDE.md.bak-*)
   [[ "$(cat "${b[0]}")" == edited ]] || fail "backup lacks plain file content"
@@ -540,7 +542,7 @@ test_runs_from_other_cwd() {
   mkdir -p "$HOME/linkdir"
   ln -s "$REPOX/setup.sh" "$HOME/linkdir/setup.sh"
   (cd / && PATH="$TPATH" "$HOME/linkdir/setup.sh" pi </dev/null >"$T/out" 2>&1) || fail "failed: $(cat "$T/out")"
-  assert_link_to "$HOME/.pi/agent/AGENTS.md" "$REPOX/agents/pi/AGENTS.md"
+  assert_link_to "$HOME/.pi/agent/AGENTS.md" "$REPOX/agents/shared/AGENTS.md"
 }
 
 test_pi_only_touches_pi() {
@@ -1174,7 +1176,7 @@ test_pi_prune_skipped_when_settings_was_plain_file() {
 }
 
 test_bili_proxy_service() {
-  jq -e '.native.attachExternal == true' "$SOURCE_REPO/agents/claude/bili.json" >/dev/null || fail "repo bili.json lacks native.attachExternal"
+  jq -e '.native.attachExternal == true' "$SOURCE_REPO/agents/shared/bili.json" >/dev/null || fail "repo bili.json lacks native.attachExternal"
   new_env
   export STUB_BILI_UNIT=1
   run_setup claude

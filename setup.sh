@@ -194,8 +194,8 @@ fi
 
 REPO="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
-BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in agents/claude/bili.json)
-# bili's native proxy port per user (two users on one host can't share one); others use agents/claude/bili.json's.
+BILI_PACKAGE="billion-context" # latest; bili self-updates (autoUpdate in agents/shared/bili.json)
+# bili's native proxy port per user (two users on one host can't share one); others use agents/shared/bili.json's.
 # The NixOS bili-proxy user service reads this port from the bili config.
 # tsubu: Windows; 18790 there is the NixOS WSL distro's bili-proxy, forwarded to Windows localhost.
 declare -A BILI_PORTS=([umats]=18791 [tsubu]=18792)
@@ -579,9 +579,10 @@ link() {
 
 link_pi() {
   local f
-  for f in AGENTS.md claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
+  for f in claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
     link "$REPO/agents/pi/$f" "$HOME/.pi/agent/$f"
   done
+  link "$REPO/agents/shared/AGENTS.md" "$HOME/.pi/agent/AGENTS.md"
   link "$REPO/agents/pi/web-search.json" "$HOME/.pi/web-search.json"
   if [[ -L $HOME/.pi/agent/agents && ! -e $HOME/.pi/agent/agents ]]; then
     echo "$HOME/.pi/agent/agents: warning: dangling link (known leftover), left alone"
@@ -591,7 +592,7 @@ link_pi() {
 link_claude() {
   settings_file
   link "$REPO/agents/claude/agents" "$HOME/.claude/agents"
-  link "$REPO/agents/pi/AGENTS.md" "$HOME/.claude/CLAUDE.md"
+  link "$REPO/agents/shared/AGENTS.md" "$HOME/.claude/CLAUDE.md"
   bili_file
 }
 
@@ -759,7 +760,7 @@ settings_file() {
   fi
 }
 
-bili_port="$(jq -r '.claude.nativePort // 18790' "$REPO/agents/claude/bili.json")" || die "agents/claude/bili.json: invalid JSON"
+bili_port="$(jq -r '.claude.nativePort // 18790' "$REPO/agents/shared/bili.json")" || die "agents/shared/bili.json: invalid JSON"
 user="$(id -un)"
 [[ -n ${BILI_PORTS[$user]:-} ]] && bili_port="${BILI_PORTS[$user]}"
 
@@ -784,7 +785,7 @@ bili_service() {
 
 # The bili config is the repo's with this user's port.
 bili_file() {
-  local dest="$bili_config" src="$REPO/agents/claude/bili.json" desired bak="" note=""
+  local dest="$bili_config" src="$REPO/agents/shared/bili.json" desired bak="" note=""
   desired="$(jq --argjson p "$bili_port" '.claude.nativePort = $p' "$src")" || die "$src: invalid JSON"
   if [[ -f $dest && ! -L $dest ]] && jq -e --argjson d "$desired" '. == $d' "$dest" >/dev/null 2>&1; then
     extra_ok "$dest"

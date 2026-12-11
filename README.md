@@ -6,24 +6,24 @@ repo doesn't declare, and clones the pinned zsh plugins.
 
 | Repo | Linked to |
 |------|-----------|
-| `agents/pi/*.json`, `agents/pi/AGENTS.md` | `~/.pi/agent/` (`web-search.json` → `~/.pi/`) |
+| `agents/pi/*.json`, `agents/shared/AGENTS.md` | `~/.pi/agent/` (`web-search.json` → `~/.pi/`) |
 | `agents/claude/agents` | `~/.claude/` |
-| `agents/pi/AGENTS.md` | `~/.claude/CLAUDE.md` |
+| `agents/shared/AGENTS.md` | `~/.claude/CLAUDE.md` |
 | `home/<path>` (every tracked file) | `~/<path>` (`./setup.sh home`, see [Shell and terminal](#shell-and-terminal)) |
 
 | Repo | Copied to (per user) |
 |------|----------------------|
 | `agents/claude/settings.json` | `~/.claude/settings.json`, plus what bili and `claude plugin` add (its `ANTHROPIC_BASE_URL`/`DISABLE_AUTO_COMPACT` env, its hooks, `enabledPlugins`, `extraKnownMarketplaces`); those stay out of the repo |
-| `agents/claude/bili.json` | `~/.config/billion-context/billion-context.json`, with this user's port |
+| `agents/shared/bili.json` | `~/.config/billion-context/billion-context.json`, with this user's port |
 
-bili's proxy port is `claude.nativePort` in `agents/claude/bili.json` (18790). Users
+bili's proxy port is `claude.nativePort` in `agents/shared/bili.json` (18790). Users
 sharing a host need different ports: `BILI_PORTS` at the top of `setup.sh`
 sets them (`umats` → 18791, `tsubu` on Windows → 18792).
 
 `agents/claude/mcp.json` lists the MCP servers, `setup.sh` (top) the marketplaces and
 plugins. Context is kept small by the context-mode plugin plus bili
 (billion-context), which is installed at its latest version and updates itself
-(`autoUpdate` in `agents/claude/bili.json`).
+(`autoUpdate` in `agents/shared/bili.json`).
 
 | Memory | Where |
 |--------|-------|
@@ -47,8 +47,7 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
    `roles/ai-cli` role provides the LSP servers the Claude LSP plugins use.
    `~/.local/bin` must be on your login `PATH` (bili is installed there);
    `setup.sh claude` warns if it isn't.
-2. **Clone to `~/iac/dotfiles`.** (`agents/claude/mcp.json` has an absolute
-   `/home/tsubus/...` path for the rea server.)
+2. **Clone to `~/iac/dotfiles`.**
    ```bash
    git clone git@gitlab.com:tsubus-root/misc/dotfiles.git ~/iac/dotfiles
    cd ~/iac/dotfiles
@@ -92,7 +91,7 @@ Do this once on each machine, as each user who runs pi/Claude (`tsubus`, `umats`
    ```
 7. **Verify:** `./setup.sh --check` exits 0 and `git status` is clean.
    (A checkout set up before settings were copies has bili's edits in
-   `agents/claude/settings.json`: run `git checkout agents/claude/settings.json agents/claude/bili.json`
+   `agents/claude/settings.json`: run `git checkout agents/claude/settings.json agents/shared/bili.json`
    after the apply.)
 
 ## Shell and terminal
@@ -211,7 +210,7 @@ there too). The steps above apply, with these differences:
   `bili-proxy` service: bili's SessionStart hook spawns the proxy itself
   (`attachExternal` only matters when a daemon is already listening).
 - **MCP:** servers with `"command": "npx"` are registered as `cmd /c npx ...`.
-  `rea`'s jadx jar path is the Linux one, so its jadx tools are unavailable.
+  `rea`'s jadx jar is only installed on Linux, so its jadx tools are unavailable.
 - **herdr hook:** the SessionStart hook in `agents/claude/settings.json` runs
   `herdr-agent-state.ps1` on Windows (`$OSTYPE` msys/cygwin) and the `.sh` elsewhere.
 - The LSP plugins install, but their language servers aren't provided

@@ -79,7 +79,7 @@
   "enableInstallTelemetry": false,
   "enableAnalytics": false,
   "extensions": [
-    "/home/tsubus/.local/share/opencode-console/cli/pi-extension.js"
+    "~/.local/share/opencode-console/cli/pi-extension.js"
   ],
   "radiusIntroShown": true,
   "warnings": {
