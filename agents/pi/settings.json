@@ -73,12 +73,16 @@
     "{\"source\":\"npm:pi-memory\",\"scope\":\"user\"}": "0.4.2",
     "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.90.0",
     "{\"source\":\"npm:@utpalsinghdev/pi-context-window\",\"scope\":\"user\"}": "0.2.1",
-    "{\"source\":\"npm:@narumitw/pi-chrome-devtools\",\"scope\":\"user\"}": "0.54.7"
+    "{\"source\":\"npm:@narumitw/pi-chrome-devtools\",\"scope\":\"user\"}": "0.54.7",
+    "{\"source\":\"npm:@gotgenes/pi-anthropic-auth\",\"scope\":\"user\"}": "3.9.0"
   },
   "enableInstallTelemetry": false,
   "enableAnalytics": false,
   "extensions": [
     "/home/tsubus/.local/share/opencode-console/cli/pi-extension.js"
   ],
-  "radiusIntroShown": true
+  "radiusIntroShown": true,
+  "warnings": {
+    "anthropicExtraUsage": false
+  }
 }
