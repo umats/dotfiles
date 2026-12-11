@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "rea": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "rea-agents@6.7.0",
+        "mcp"
+      ],
+      "env": {
+        "REA_JADX_MCP_JAR": "!node -p \"require('os').homedir()+'/.local/share/jadx-headless-mcp/0.7.1/jadx-headless-mcp-0.7.1-all.jar'\""
+      }
+    },
+    "platformplane": {
+      "url": "https://portal.nimbusplane.io/mcp",
+      "oauth": {
+        "clientId": "b0fa641d-2070-4bcd-9416-67b6d93cdae1",
+        "callbackPort": 8090
+      }
+    }
+  }
+}

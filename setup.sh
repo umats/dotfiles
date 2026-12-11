@@ -595,9 +595,12 @@ link() {
 }
 
 link_pi() {
-  local f
+  local f src
   for f in claude-bridge.json mcp.json model-aliases.json pi-vcc-config.json settings.json; do
-    link "$REPO/agents/pi/$f" "$HOME/.pi/agent/$f"
+    src="$REPO/agents/pi/$f"
+    # agents/pi/mcp.<user>.json replaces the shared mcp.json for that user (pi reads one user file)
+    [[ $f == mcp.json && -f $REPO/agents/pi/mcp.$(id -un).json ]] && src="$REPO/agents/pi/mcp.$(id -un).json"
+    link "$src" "$HOME/.pi/agent/$f"
   done
   link "$REPO/agents/shared/AGENTS.md" "$HOME/.pi/agent/AGENTS.md"
   link "$REPO/agents/pi/web-search.json" "$HOME/.pi/web-search.json"
