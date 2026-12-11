@@ -16,84 +16,69 @@
     "npm:pi-subagents",
     "npm:pi-fff",
     "git:github.com/obra/superpowers",
-    "npm:pi-claude-bridge",
-    "npm:billion-context"
+    "npm:billion-context",
+    "npm:@gotgenes/pi-anthropic-auth"
   ],
   "defaultTools": [
     "+codemode"
   ],
-  "lastChangelogVersion": "1.6.1",
+  "lastChangelogVersion": "1.9.1",
   "theme": "dark",
-  "defaultProvider": "claude-bridge",
+  "defaultProvider": "anthropic",
   "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "medium",
   "enabledModels": [
-    "claude-bridge/claude-opus-5-5",
-    "claude-bridge/claude-sonnet-5-5",
-    "claude-bridge/claude-haiku-5-5",
-    "claude-bridge/claude-fable-5-2"
+    "anthropic/claude-opus-5-5",
+    "anthropic/claude-sonnet-5-5",
+    "anthropic/claude-haiku-5-5",
+    "anthropic/claude-fable-5-2"
   ],
-  "compaction": {
-    "modelOverrides": {
-      "claude-bridge/claude-opus-5-5": {
-        "reserveTokens": 800000
-      },
-      "claude-bridge/claude-sonnet-5-5": {
-        "reserveTokens": 800000
-      },
-      "claude-bridge/claude-haiku-5-5": {
-        "reserveTokens": 800000
-      },
-      "claude-bridge/claude-fable-5-2": {
-        "reserveTokens": 800000
-      }
-    }
-  },
   "subagents": {
-    "defaultSubagentOnlyExtensions": [
-      "~/.pi/agent/npm/node_modules/pi-claude-bridge/src/index.ts"
-    ],
     "agentOverrides": {
       "delegate": {
-        "model": "claude-bridge/claude-sonnet-5-5",
+        "model": "anthropic/claude-sonnet-5-5",
         "thinking": "low"
       },
       "scout": {
-        "model": "claude-bridge/claude-haiku-5-5",
+        "model": "anthropic/claude-haiku-5-5",
         "thinking": "low"
       },
       "evidence-auditor": {
-        "model": "claude-bridge/claude-opus-5-5",
+        "model": "anthropic/claude-opus-5-5",
         "thinking": "medium"
       },
       "researcher": {
-        "model": "claude-bridge/claude-sonnet-5-5",
+        "model": "anthropic/claude-sonnet-5-5",
         "thinking": "medium"
       },
       "reviewer": {
-        "model": "claude-bridge/claude-opus-5-5",
+        "model": "anthropic/claude-opus-5-5",
         "thinking": "high"
       },
       "worker": {
-        "model": "claude-bridge/claude-sonnet-5-5",
+        "model": "anthropic/claude-sonnet-5-5",
         "thinking": "high"
       },
       "oracle": {
-        "model": "claude-bridge/claude-opus-5-5",
+        "model": "anthropic/claude-opus-5-5",
         "thinking": "high"
       }
     }
   },
   "extensionChangelogVersions": {
     "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0",
-    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.2",
+    "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.6.0",
     "{\"source\":\"npm:pi-prompt-template-model\",\"scope\":\"user\"}": "0.12.3",
-    "{\"source\":\"npm:@sting8k/pi-vcc\",\"scope\":\"user\"}": "0.12.1",
+    "{\"source\":\"npm:@sting8k/pi-vcc\",\"scope\":\"user\"}": "0.13.1",
     "{\"source\":\"npm:pi-memory\",\"scope\":\"user\"}": "0.4.2",
     "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.90.0",
     "{\"source\":\"npm:@utpalsinghdev/pi-context-window\",\"scope\":\"user\"}": "0.2.1",
-    "{\"source\":\"npm:@narumitw/pi-chrome-devtools\",\"scope\":\"user\"}": "0.54.2"
+    "{\"source\":\"npm:@narumitw/pi-chrome-devtools\",\"scope\":\"user\"}": "0.54.7"
   },
   "enableInstallTelemetry": false,
-  "enableAnalytics": false
+  "enableAnalytics": false,
+  "extensions": [
+    "/home/tsubus/.local/share/opencode-console/cli/pi-extension.js"
+  ],
+  "radiusIntroShown": true
 }
