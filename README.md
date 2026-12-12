@@ -33,7 +33,7 @@ plugins. Context is kept small by the context-mode plugin plus bili
 Telemetry is off: Claude via `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`
 and `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` in `agents/claude/settings.json` `env`
 (`DISABLE_TELEMETRY` also turns off feature flags, so Remote Control may be
-unavailable); pi via `enableInstallTelemetry`/`enableAnalytics: false` in
+unavailable); pi via `enableAnalytics: false` in
 `agents/pi/settings.json`.
 
 ## Set up a system

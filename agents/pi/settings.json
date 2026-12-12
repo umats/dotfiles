@@ -76,11 +76,7 @@
     "{\"source\":\"npm:@narumitw/pi-chrome-devtools\",\"scope\":\"user\"}": "0.54.7",
     "{\"source\":\"npm:@gotgenes/pi-anthropic-auth\",\"scope\":\"user\"}": "3.9.0"
   },
-  "enableInstallTelemetry": false,
   "enableAnalytics": false,
-  "extensions": [
-    "~/.local/share/opencode-console/cli/pi-extension.js"
-  ],
   "radiusIntroShown": true,
   "warnings": {
     "anthropicExtraUsage": false
